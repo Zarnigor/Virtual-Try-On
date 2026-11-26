@@ -1,31 +1,36 @@
-"""Round 28 (benchmark, NOT production): the T-shirt drawn at its real size (cm) on the body.
+"""Sized T-shirt render (benchmark, NOT production): the garment drawn at its real size (cm) on the body.
+Round 28: sized_scale; round 29: armpit / median ppc, seam floor, fitted cuffs, collar cap (docs/06).
 
     docker compose cp tools/warp-benchmark/. backend:/tmp/warp-benchmark
-    docker compose exec -T -e GARMENTS=110,111,112 backend python manage.py shell < tools/warp-benchmark/run_sized.py
-    docker compose cp backend:/tmp/warp_benchmark/sized/. tools/warp-benchmark/out/
+    docker compose exec -T -e GARMENTS=110,111,112 [-e PPC=median] [-e INSET=0] backend \
+        python manage.py shell < tools/warp-benchmark/run_sized.py
+    docker compose cp backend:/tmp/warp_benchmark/sized_<PPC>_inset<INSET>/. tools/warp-benchmark/out/sized_<PPC>_inset<INSET>/
 
-GARMENTS = T-shirt ids (the S..XL clones of one T-shirt, `manage.py clone_garment`); sizes read from the DB, columns
+GARMENTS = T-shirt ids (the size clones of one T-shirt, `manage.py clone_garment`); sizes read from the DB, columns
 sorted by chest_width. Every avatar whose sex matches the garment gender (unisex = all) is a row; the first column is
 the current production adapt render (sizes play no part there). Each sized cell: production render_tryon with
-fit_modes keep_shape and production flags; only in this runner mls.tshirt_layer gets `sized_scale=s` (and
-debug_map for the fold metric). Labelled with the apps/sizing verdict for that avatar (ok / katta / mos emas),
-rendered anyway.
+fit_modes keep_shape and production flags; only in this runner mls.tshirt_layer gets sized_scale=s,
+sized_seam_inset=INSET, base (the avatar image) and source="avatar" (collar cap), and debug_map for the fold metric.
+Labelled with the apps/sizing verdict for that avatar (ok / katta / mos emas), rendered anyway.
 
-Scale: body_ppc = (foot_bottom.y - head_top.y) / height_cm; garment_ppc from the chest landmark span / chest_width
-(drives s by default; PPC=shoulder or PPC=length picks another), the shoulder span / shoulder_width and (hem.y - collar.y) / length (the chart's back length starts at the
-collar row); s = body_ppc / garment_ppc_chest.
+Scale: body_ppc = (foot_bottom.y - head_top.y) / height_cm. garment_ppc (px per cm) from three sources: armpit
+landmark span / chest_width (the chart chest is armpit to armpit), shoulder span / shoulder_width, (hem.y - collar.y)
+/ length (the back length starts at the collar row). PPC = armpit | shoulder | length | median (default: the median
+of the three); s = body_ppc / garment_ppc[PPC]. A source more than 10 % from the median is reported as a warning
+naming it (results "ppc_warning").
 
-Per cell (results_sized.json): s, garment_ppc x3 + spread %, neck_dy, hem target row (px, and cm vs the body hem
-rule row), drawn hem row on the axis column, shoulder seam targets x (left, right; width px + cm), floor moved
-(pairs, total |dx| px), fold ratio, uncovered px (figure px between the body shoulder row and the body hem-rule row,
-arms excluded, not covered; the same band for every size), excess px (garment px outside the figure dilated by 2 %
-of the shoulder span), runtime s.
-Outputs: sheet_sized.png (half size), results_sized.json, table_sized.md (incl. S vs XL growth per avatar),
-crop_sized_<avatar>.png (2x shoulders and hem, one column per size), crop_sized_worst_<n>.png (the 3 worst cells by
-fold, then uncovered; torso crop).
+Per cell (results_sized.json): s, garment_ppc x3 + median + spread % + warning, collar shift wanted / used, cap
+(none | tank | no_base) and the avatar's top edge row, hem target row (px, cm vs the body hem-rule row), drawn hem
+row on the axis column, seam targets x (left, right; width px + cm), seam floor moves, side floor moves (pairs,
+|dx| px), fold ratio, uncovered px (figure px between the body shoulder row and the body hem-rule row, arms
+excluded, not covered; the same band for every size), excess px (garment px outside the figure dilated by 2 % of
+the shoulder span), runtime s.
+Outputs: sheet_sized.png (half size), results_sized.json, table_sized.md (every cell + first vs last size per
+avatar), crop_sized_av<id>.png (2x shoulders and hem, one column per size), crop_sized_worst_<n>.png.
 """
 import json
 import os
+import statistics
 import sys
 import time
 from unittest import mock
@@ -44,14 +49,16 @@ from apps.tryon_engine.flags import render_flags  # noqa: E402
 from apps.tryon_engine.views import garment_fits_sex  # noqa: E402
 
 H, W = 1200, 600
-OUT = "/tmp/warp_benchmark/sized"
-os.makedirs(OUT, exist_ok=True)
 GARMENTS = [int(v) for v in os.environ.get("GARMENTS", "").split(",") if v]
-PPC = os.environ.get("PPC", "chest")  # which garment px-per-cm drives s: chest (spec) / shoulder / length
-if PPC not in ("chest", "shoulder", "length"):
-    raise SystemExit("PPC must be chest, shoulder or length")
 if not GARMENTS:
     raise SystemExit("GARMENTS=<id,id,...> required (the size clones of one T-shirt)")
+PPC = os.environ.get("PPC", "median")
+if PPC not in ("armpit", "shoulder", "length", "median"):
+    raise SystemExit("PPC must be armpit, shoulder, length or median")
+INSET = float(os.environ.get("INSET", "0"))
+PPC_WARN = 0.10  # a source farther than this from the median is reported
+OUT = f"/tmp/warp_benchmark/sized_{PPC}_inset{INSET:g}"
+os.makedirs(OUT, exist_ok=True)
 flags = render_flags("avatar")
 REAL_LAYER = pm.tshirt_layer
 f = float
@@ -70,13 +77,16 @@ def span(lm, row):
 
 
 def garment_ppc(glm, sizes):
-    ppc = {"chest": span(glm, "chest") / sizes["chest_width"],
+    src = {"armpit": span(glm, "armpit") / sizes["chest_width"],
            "shoulder": span(glm, "shoulder") / sizes["shoulder_width"],
            "length": (f(glm["hem"]["y"]) - f(glm["collar"]["y"])) / sizes["length"]}
-    vals = list(ppc.values())
-    ppc = {k: round(v, 4) for k, v in ppc.items()}
-    ppc["spread_pct"] = round(100 * (max(vals) - min(vals)) / min(vals), 1)
-    return ppc
+    med = statistics.median(src.values())
+    out = {k: round(v, 4) for k, v in src.items()}
+    out["median"] = round(med, 4)
+    out["spread_pct"] = round(100 * (max(src.values()) - min(src.values())) / min(src.values()), 1)
+    off = {k: round(100 * (v - med) / med, 1) for k, v in src.items() if abs(v - med) > PPC_WARN * med}
+    out["warning"] = (", ".join(f"{k} {d:+}% from the median" for k, d in off.items())) if off else ""
+    return out
 
 
 def verdict(g, av):
@@ -91,7 +101,8 @@ def render(base, lm, gi, glm, fit_mode, s=None):
         return warp.render_tryon(base, lm, [("tshirt", gi, glm)], H, W, fit_modes={"tshirt": fit_mode}, **flags)
 
     def sized_layer(*a, **kw):
-        return REAL_LAYER(*a, **{**kw, "sized_scale": s, "debug_map": True})
+        return REAL_LAYER(*a, **{**kw, "sized_scale": s, "sized_seam_inset": INSET, "debug_map": True,
+                                 "base": cv2.resize(warp._bgra(base), (W, H)), "source": "avatar"})
     with mock.patch.object(pm, "tshirt_layer", side_effect=sized_layer):
         return warp.render_tryon(base, lm, [("tshirt", gi, glm)], H, W, fit_modes={"tshirt": "keep_shape"}, **flags)
 
@@ -119,6 +130,10 @@ for g in garments:
     if g.type != "tshirt" or not g.sizes:
         raise SystemExit(f"garment {g.pk}: a T-shirt with sizes is required")
 avatars = [a for a in Avatar.objects.order_by("id") if all(garment_fits_sex(g.gender, a.sex) for g in garments)]
+print(f"PPC={PPC} INSET={INSET:g}")
+for g in garments:
+    p = garment_ppc(engine_landmarks("tshirt", g.landmarks), g.sizes)
+    print(f"garment {g.pk} {g.name or ''} {g.sizes}: ppc {p}")
 
 results, sheet_rows, cells_img = [], [], {}
 for av in avatars:
@@ -126,8 +141,8 @@ for av in avatars:
     base = cv2.imread(av.image.path, cv2.IMREAD_UNCHANGED)
     body_ppc = (f(lm["foot_bottom"]["y"]) - f(lm["head_top"]["y"])) / av.height_cm
     g0 = garments[0]
-    img, _, _ = render(base, lm, cv2.imread(g0.image.path, cv2.IMREAD_UNCHANGED), engine_landmarks("tshirt", g0.landmarks),
-                       "adapt")
+    img, _, _ = render(base, lm, cv2.imread(g0.image.path, cv2.IMREAD_UNCHANGED),
+                       engine_landmarks("tshirt", g0.landmarks), "adapt")
     row = [label(img.copy(), [f"av{av.pk} {av.sex} {av.build}", "current adapt"])]
     for g in garments:
         gi = cv2.imread(g.image.path, cv2.IMREAD_UNCHANGED)
@@ -142,7 +157,8 @@ for av in avatars:
         name = g.name or f"#{g.pk}"
         v = verdict(g, av)
         rec = {"avatar": av.pk, "build": f"{av.sex} {av.build}", "garment": g.pk, "name": name, "sizes": g.sizes,
-               "verdict": v, "ppc_used": PPC, "engine": dbg.get("engine"), "body_ppc": round(body_ppc, 4), "garment_ppc": ppc,
+               "verdict": v, "ppc_used": PPC, "inset": INSET, "engine": dbg.get("engine"),
+               "body_ppc": round(body_ppc, 4), "garment_ppc": ppc, "ppc_warning": ppc["warning"],
                "runtime_s": round(rt, 3)}
         if sz is None:  # MLS fell back to parts: no sized render
             rec["error"] = "; ".join(warns)[:300]
@@ -150,18 +166,21 @@ for av in avatars:
             layer = dbg["tshirt_layer"]
             unc, exc = coverage(layer, base, lm, dbg)
             sl, sr = sz["shoulder_x"]
-            rec.update(s=sz["s"], neck_dy=sz["neck_dy"], hem_y=sz["hem_y"], body_hem_y=sz["body_hem_y"],
+            rec.update(s=sz["s"], neck_dy_wanted=sz["neck_dy_wanted"], neck_dy=sz["neck_dy"], neck_cap=sz["neck_cap"],
+                       avatar_top_edge_y=sz.get("avatar_top_edge_y"), hem_y=sz["hem_y"], body_hem_y=sz["body_hem_y"],
                        hem_vs_body_cm=round((sz["hem_y"] - sz["body_hem_y"]) / body_ppc, 1),
                        drawn_hem_y=drawn_hem(layer, lm), shoulder_x=[sl, sr],
                        shoulder_w_px=round(sr - sl, 1), shoulder_w_cm=round((sr - sl) / body_ppc, 1),
-                       body_shoulder_w_px=round(span(lm, "shoulder"), 1),
+                       body_shoulder_w_px=round(span(lm, "shoulder"), 1), seam_floor_moved=sz["seam_floor_moved"],
                        floor_moved=sz["floor_moved"], floor_dx_px=sz["floor_dx_px"],
                        fold=round(bm.metrics(layer, info, lm)["fold"], 5), uncovered_px=unc, excess_px=exc,
                        rejected=info.get("rejected", []))
         results.append(rec)
         cells_img[(av.pk, g.pk)] = img
+        cap = f" cap {rec['neck_cap']}" if sz and rec["neck_cap"] != "none" else ""
         row.append(label(img.copy(), [f"{name}: chest {g.sizes['chest_width']} cm", v,
-                                      f"s {rec.get('s', '-')} ({PPC})" + ("" if sz else " (no sized render)")]))
+                                      f"s {rec.get('s', '-')} ({PPC})" + ("" if sz else " (no sized render)"),
+                                      f"collar dy {rec.get('neck_dy', '-')}/{rec.get('neck_dy_wanted', '-')}{cap}"]))
     sheet_rows.append(np.hstack(row))
     print(f"avatar {av.pk} done")
 
@@ -170,61 +189,60 @@ cv2.imwrite(f"{OUT}/sheet_sized.png", cv2.resize(sheet, None, fx=0.5, fy=0.5, in
 with open(f"{OUT}/results_sized.json", "w") as fh:
     json.dump(results, fh, indent=1, default=str)
 
-# 2x crops per avatar: shoulders (top) and hem (bottom), one column per size
-for av in avatars:
+for av in avatars:  # 2x crops: shoulders (top) and hem (bottom), one column per size
     lm = av.landmarks
     ny, ay = int(f(lm["neck"]["y"])), int(f(lm["armpit"]["y"]))
     hy = int(pm.body_hem_y(lm))
     cols = []
     for g in garments:
         img = cells_img[(av.pk, g.pk)]
-        top = img[max(ny - 20, 0):ay + 60, 60:540]
-        bot = img[max(hy - 120, 0):min(hy + 80, H), 60:540]
-        col = np.vstack([top, bot])
+        col = np.vstack([img[max(ny - 20, 0):ay + 60, 60:540], img[max(hy - 120, 0):min(hy + 80, H), 60:540]])
         cols.append(label(cv2.resize(col, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST),
                           [g.name or f"#{g.pk}"], 0.9))
     cv2.imwrite(f"{OUT}/crop_sized_av{av.pk}.png", np.hstack(cols))
 
 ok = [r for r in results if "fold" in r]
-worst = sorted(ok, key=lambda r: (-r["fold"], -r["uncovered_px"]))[:3]
-for n, r in enumerate(worst, 1):
-    av = next(a for a in avatars if a.pk == r["avatar"])
-    lm = av.landmarks
-    img = cells_img[(r["avatar"], r["garment"])]
-    crop = img[max(int(f(lm["neck"]["y"])) - 20, 0):min(int(pm.body_hem_y(lm)) + 120, H), :]
+for n, r in enumerate(sorted(ok, key=lambda r: (-r["fold"], -r["uncovered_px"]))[:3], 1):
+    lm = next(a for a in avatars if a.pk == r["avatar"]).landmarks
+    crop = cells_img[(r["avatar"], r["garment"])][max(int(f(lm["neck"]["y"])) - 20, 0):
+                                                   min(int(pm.body_hem_y(lm)) + 120, H), :]
     cv2.imwrite(f"{OUT}/crop_sized_worst_{n}.png",
                 label(crop.copy(), [f"av{r['avatar']} {r['name']} fold {r['fold']} unc {r['uncovered_px']}"]))
 
-# table + S vs XL growth per avatar (first vs last column)
-lines = ["| avatar | size | verdict | s | ppc chest / shoulder / length (spread %) | neck dy | hem target y "
-         "(vs body hem, cm) | drawn hem y | seam x L / R (width cm) | floor moved (dx px) | fold | uncovered | "
-         "excess | runtime s |", "|" + "---|" * 14]
+lines = [f"PPC={PPC} INSET={INSET:g}", "",
+         "| avatar | size | verdict | s | ppc armpit / shoulder / length / median (spread %) | warning | collar dy "
+         "(wanted, cap) | hem y (vs body hem, cm) | drawn hem y | seam x L / R (width cm) | seam floor | side floor "
+         "(dx px) | fold | uncovered | excess | runtime s |", "|" + "---|" * 16]
 for r in results:
     if "fold" not in r:
         lines.append(f"| av{r['avatar']} | {r['name']} | {r['verdict']} | no sized render: {r.get('error', '')} |")
         continue
     p = r["garment_ppc"]
-    lines.append(f"| av{r['avatar']} {r['build']} | {r['name']} | {r['verdict']} | {r['s']} | {p['chest']} / "
-                 f"{p['shoulder']} / {p['length']} ({p['spread_pct']}) | {r['neck_dy']} | {r['hem_y']} "
-                 f"({r['hem_vs_body_cm']:+}) | {r['drawn_hem_y']} | {r['shoulder_x'][0]} / {r['shoulder_x'][1]} "
-                 f"({r['shoulder_w_cm']}) | {r['floor_moved']} ({r['floor_dx_px']}) | {r['fold']} | "
+    lines.append(f"| av{r['avatar']} {r['build']} | {r['name']} | {r['verdict']} | {r['s']} | {p['armpit']} / "
+                 f"{p['shoulder']} / {p['length']} / {p['median']} ({p['spread_pct']}) | {p['warning'] or '-'} | "
+                 f"{r['neck_dy']} ({r['neck_dy_wanted']}, {r['neck_cap']}) | {r['hem_y']} ({r['hem_vs_body_cm']:+}) | "
+                 f"{r['drawn_hem_y']} | {r['shoulder_x'][0]} / {r['shoulder_x'][1]} ({r['shoulder_w_cm']}) | "
+                 f"{r['seam_floor_moved']} | {r['floor_moved']} ({r['floor_dx_px']}) | {r['fold']} | "
                  f"{r['uncovered_px']} | {r['excess_px']} | {r['runtime_s']} |")
 first, last = garments[0], garments[-1]
-lines += ["", f"## Growth {first.name or first.pk} -> {last.name or last.pk} per avatar", "",
-          "| avatar | hem y px (cm) | drawn hem y px | seam L x px | seam R x px | seam width px (cm) |",
-          "|---|---|---|---|---|---|"]
+lines += ["", f"## Per avatar: {first.name or first.pk} -> {last.name or last.pk}", "",
+          "| avatar | hem y px (cm) | seam L x | seam R x | seam width px (cm) | uncovered | excess | "
+          "seam floor | side floor | collar dy (wanted, cap) |", "|---|---|---|---|---|---|---|---|---|---|"]
 for av in avatars:
     a = next((r for r in ok if r["avatar"] == av.pk and r["garment"] == first.pk), None)
     b = next((r for r in ok if r["avatar"] == av.pk and r["garment"] == last.pk), None)
     if not a or not b:
         continue
     ppc = a["body_ppc"]
-    dh = b["hem_y"] - a["hem_y"]
-    dw = b["shoulder_w_px"] - a["shoulder_w_px"]
-    lines.append(f"| av{av.pk} {a['build']} | {a['hem_y']} -> {b['hem_y']} ({dh:+.1f} px, {dh / ppc:+.1f} cm) | "
-                 f"{a['drawn_hem_y']} -> {b['drawn_hem_y']} | {a['shoulder_x'][0]} -> {b['shoulder_x'][0]} | "
-                 f"{a['shoulder_x'][1]} -> {b['shoulder_x'][1]} | {a['shoulder_w_px']} -> {b['shoulder_w_px']} "
-                 f"({dw:+.1f} px, {dw / ppc:+.1f} cm) |")
+    dh, dw = b["hem_y"] - a["hem_y"], b["shoulder_w_px"] - a["shoulder_w_px"]
+    lines.append(
+        f"| av{av.pk} {a['build']} | {a['hem_y']} -> {b['hem_y']} ({dh:+.1f} px, {dh / ppc:+.1f} cm) | "
+        f"{a['shoulder_x'][0]} -> {b['shoulder_x'][0]} | {a['shoulder_x'][1]} -> {b['shoulder_x'][1]} | "
+        f"{a['shoulder_w_px']} -> {b['shoulder_w_px']} ({dw:+.1f} px, {dw / ppc:+.1f} cm) | "
+        f"{a['uncovered_px']} -> {b['uncovered_px']} | {a['excess_px']} -> {b['excess_px']} | "
+        f"{a['seam_floor_moved']} -> {b['seam_floor_moved']} | {a['floor_moved']} -> {b['floor_moved']} | "
+        f"{a['neck_dy']} ({a['neck_dy_wanted']}, {a['neck_cap']}) -> {b['neck_dy']} ({b['neck_dy_wanted']}, "
+        f"{b['neck_cap']}) |")
 with open(f"{OUT}/table_sized.md", "w") as fh:
     fh.write("\n".join(lines) + "\n")
 print("\n".join(lines))

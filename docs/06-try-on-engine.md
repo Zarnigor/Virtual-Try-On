@@ -1958,3 +1958,48 @@ female avatars (av4, av5); a large grey tank band at the neck on every avatar (n
 side edge runs over the forearm with a stepped edge and round knobs at the sleeve hem (av4); excess 15014-120497
 px outside the figure. Runtime 0.32-0.46 s (PPC=shoulder), 0.30-0.43 s (PPC=chest).
 Outputs (gitignored): `tools/warp-benchmark/out/sized_chest/`, `tools/warp-benchmark/out/sized_shoulder/`.
+
+### Sized render, round 29 (2026-11-26, benchmark, NOT production, no decision)
+Owner changes after round 28 (all keyword-only on the sized path; `sized_scale=None` stays pixel-identical, the r7 /
+r10 / neck-hole / keep_neck fixtures pass; `render_tryon` passes neither `sized_scale` nor `sized_seam_inset`):
+- PPC: garment_ppc from the ARMPIT span / chest_width (chart chest = armpit to armpit), shoulder span /
+  shoulder_width, (hem.y - collar.y) / length; runner `PPC=median` (default, the median of the three) | armpit |
+  shoulder | length; a source more than 10 % from the median is a warning naming it (`ppc_warning`).
+- Seam floor: shoulder x targets = max(real seam, body shoulder point - `sized_seam_inset`) (left mirrored);
+  `SHOULDER_SEAM_INSET` 0 px, runner `INSET=4` to compare; a larger size still moves the seam out.
+- Sleeves: the adapt (round 7) cuff rule, shared code `mls._cuffs_on_arm` (adapt output unchanged): cuff on the arm
+  centre line, perpendicular to the arm, width min(real cuff width x s, arm width x `CUFF_ARM_EASE`), mid-sleeve
+  pairs, cuff_mid (variant C); only the length is real: cuff middle at |cuff mid - shoulder point| x s from the
+  seam target, along the arm.
+- Collar: (a) kept; with source="avatar" and the avatar image (runner) the shift is capped so the front neckline
+  point (neck_c) never goes below the avatar's own top edge on the neck centre column (`mls.avatar_top_edge`, first
+  non-skin row below neck.y); source="body": no cap. `info["sized"]`: neck_dy_wanted, neck_dy, neck_cap (none | tank
+  | no_base), avatar_top_edge_y, seam_floor_moved.
+
+Data: #110 (S), #111 (M), #112 (XL), 6 avatars. garment_ppc armpit / shoulder / length (spread): S 11.98 / 16.47 /
+16.85 (40.7 %), M 11.20 / 15.81 / 16.32 (45.7 %), XL 9.90 / 14.83 / 15.24 (53.8 %); warning on all three: armpit
+-27.3 / -29.2 / -33.2 % from the median (the median is the shoulder value).
+
+| run | seam width on body cm (S..XL) | hem vs body hem row cm | hem S -> XL | collar dy used / wanted (cap) | seam floor | side floor pairs (max dx px) | uncovered px | excess px | fold max | runtime s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| median, inset 0 | av1 38.5 -> 40.0, av2 41.9, av3 46.7, av4 36.0 -> 40.0, av5 41.6, av6 39.9 -> 40.0 | -1.5..+11.8 | +6.3..+6.9 cm | 0 / 3-11 (tank) on av1, av2, av3, av5; 12-13 / 12-17 on av4; 12-16 / 12-16 (none) on av6 | 0-2 | 0-6 (211.5) | 1020-9574 | 0-7829 | 0.0032 | 0.39-0.63 |
+| armpit, inset 0 | 49.5 / 53.0 / 59.9 | +19.7..+41.2 | +15.2..+16.3 cm | 0-15 / 18-40 (tank) | 0 | 0-4 (58.0) | 1323-3011 | 6268-98361 | 0.0189 | 0.32-0.44 |
+| median, inset 4 | as inset 0 minus 8 px where the floor holds (av2 263, av3 294, av5 261 px) | as inset 0 | +6.3..+6.9 cm | as inset 0 | 0-2 | as inset 0 | 1024-9828 | 0-7829 | - | - |
+
+Per avatar, median inset 0, S -> XL: hem +40.6 px (+6.3 cm) on av1-av5, +44.6 px (+6.9 cm) on av6 (chart +6.5 cm);
+seam width +9.6 px / +1.5 cm (av1), +26.6 px / +4.0 cm (av4, chart +4.0), +0.4 px (av6), 0 on av2, av3, av5 (the
+body shoulders, 41.6-46.7 cm, are wider than the XL seam, 40 cm: the floor holds every size); uncovered S -> XL
+2010 -> 1075 (av1), 2707 -> 1222 (av2), 9317 -> 4306 (av3), 2374 -> 2022 (av4), 2136 -> 1020 (av5), 9574 -> 7468 (av6).
+
+Remaining problems (median, inset 0, sheets + 2x crops of all 6 avatars): skin and the grey tank on top of the
+shoulders between the collar and the sleeve on the plus avatars (av3, av6, every size) and a sliver on av5 S: the seam
+floor holds the width but the garment's straight shoulder line stays below the body's sloped shoulder top (k = 0 on
+y), and on av6 the uncapped 12-16 px collar shift lowers it further (no tank edge found there); the sleeves balloon
+into a puff with a gathered / ruffled cuff edge (av4, av5, av1 XL): the cuff is capped to the arm width while the
+sleeve body keeps its real width; the knobs remain at the inner cuff (av5 S / M, av6 S / M / XL) and the cuff edge is
+ruffled on av5 XL; the grey tank still shows inside the neckline on av2, av5 (every size) with the shift capped to 0:
+the cap measures from the neck_c landmark point, the neckline hole polygon opens lower than it; a grey strip between
+the sleeve underside and the torso below the armpit (av6 S / M); the seam does not grow with the size on avatars whose
+shoulders are wider than the XL seam (av2, av3, av5). PPC=armpit: every size about 1.37x its chart size again (a
+dress: hem +19.7..+41.2 cm, seam 49.5-59.9 cm for a 36-40 cm chart, excess up to 98361 px).
+Outputs (gitignored): `tools/warp-benchmark/out/sized_median_inset0/`, `sized_armpit_inset0/`, `sized_median_inset4/`.

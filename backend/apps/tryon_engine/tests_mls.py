@@ -1726,7 +1726,7 @@ class SizedScaleTests(SimpleTestCase):
         self.g, self.glm = shirt()
 
     def layer(self, **kw):
-        return mls.tshirt_layer(self.g, self.glm, self.lm, self.mask, "keep_shape", base=self.base, **kw)
+        return mls.tshirt_layer(self.g, self.glm, self.lm, self.mask, "keep_shape", **{"base": self.base, **kw})
 
     def test_none_is_the_old_output_and_adapt_is_refused(self):
         a, _ = self.layer(keep_neck=True, keep_scale="fit")
@@ -1742,39 +1742,84 @@ class SizedScaleTests(SimpleTestCase):
                 warp.render_tryon(base, lm, [("tshirt", self.g, eng(self.glm))], warp_engine="mls",
                                   fit_modes={"tshirt": fit})
         self.assertTrue(spy.called)
-        self.assertFalse(any("sized_scale" in c.kwargs for c in spy.call_args_list))
+        self.assertFalse(any({"sized_scale", "sized_seam_inset"} & set(c.kwargs) for c in spy.call_args_list))
 
     def test_targets_are_the_aligned_real_size_points(self):
-        s = 0.9
+        s = 1.6  # wider than the body: the seam floor does not act
+        rep = {}
         pairs, _, s_out = mls.control_points(self.glm, self.lm, self.mask, mls.k_map_for("keep_shape"), False,
-                                             sized_scale=s)
-        self.assertEqual(s_out, s)
+                                             sized_scale=s, sized_report=rep)
+        self.assertEqual((s_out, rep["seam_floor_moved"]), (s, 0))
         g, b = self.glm, self.lm
         g_cx = (g["shoulder"]["left_x"] + g["shoulder"]["right_x"]) / 2
         b_cx = (b["shoulder"]["left_x"] + b["shoulder"]["right_x"]) / 2
 
         def aligned(x, y):
             return b_cx + (x - g_cx) * s, b["shoulder"]["y"] + (y - g["shoulder"]["y"]) * s
-        for name, row, side in (("shoulder_l", "shoulder", "left"), ("chest_r", "chest", "right"),
-                                ("hem_l", "hem", "left"), ("hem_r", "hem", "right")):
+        for name, row, side in (("shoulder_l", "shoulder", "left"), ("shoulder_r", "shoulder", "right"),
+                                ("chest_r", "chest", "right"), ("hem_l", "hem", "left"), ("hem_r", "hem", "right")):
             np.testing.assert_allclose(pairs[name][1], aligned(g[row][f"{side}_x"], g[row]["y"]), atol=1e-6)
         self.assertNotAlmostEqual(pairs["hem_l"][1][1], mls.body_hem_y(b), places=0)  # no hem rule
-        # cuffs: the garment's own sleeve length x s from the aligned shoulder point
+
+    def test_cuffs_use_the_fitted_rule_with_the_real_length(self):
+        s = 1.6
+        pairs, _, _ = mls.control_points(self.glm, self.lm, self.mask, mls.k_map_for("keep_shape"), False,
+                                         sized_scale=s)
+        arms = mls.prod.find_arms(self.mask, self.lm)
+        g = self.glm
         for sx, side in (("_l", "left"), ("_r", "right")):
+            d = mls.arm_direction(self.mask, self.lm, side, arms)
             mid_g = (np.array([g["sleeve_cuff_outer"][side]["x"], g["sleeve_cuff_outer"][side]["y"]], float)
                      + np.array([g["sleeve_cuff_inner"][side]["x"], g["sleeve_cuff_inner"][side]["y"]], float)) / 2
             L = np.linalg.norm(mid_g - np.array([g["shoulder"][f"{side}_x"], g["shoulder"]["y"]], float)) * s
-            mid_b = (np.array(pairs["cuff_out" + sx][1]) + np.array(pairs["cuff_in" + sx][1])) / 2
-            self.assertAlmostEqual(float(np.linalg.norm(mid_b - np.array(aligned(g["shoulder"][f"{side}_x"],
-                                                                                     g["shoulder"]["y"])))), L, 3)
+            c = np.array(pairs["shoulder" + sx][1]) + d * L  # from the seam point, along the arm, real length
+            at = mls._arm_at(arms, side, c[1])
+            centre = np.array([at[0], c[1]])  # the cuff centre: on the arm centre line at the real length
+            half = np.array(pairs["cuff_out" + sx][1]) - centre  # (cuff_in may be clamped at the armpit, round 7)
+            self.assertAlmostEqual(float(half @ d), 0.0, 6)  # the cuff line is perpendicular to the arm
+            self.assertLessEqual(2 * float(np.linalg.norm(half)), at[1] * abs(d[1]) * mls.CUFF_ARM_EASE + 1e-6)
 
-    def test_bigger_size_moves_the_seam_out_and_the_hem_down(self):
+    def test_seam_floor_holds_a_narrow_seam_and_a_bigger_size_moves_it_out(self):
         _, small = self.layer(sized_scale=0.8)
-        _, big = self.layer(sized_scale=1.0)
-        a, b = small["sized"], big["sized"]
-        self.assertLess(b["shoulder_x"][0], a["shoulder_x"][0])
-        self.assertGreater(b["shoulder_x"][1], a["shoulder_x"][1])
-        self.assertGreater(b["hem_y"], a["hem_y"])
+        _, big = self.layer(sized_scale=1.6)
+        b = self.lm["shoulder"]
+        self.assertEqual(small["sized"]["shoulder_x"], [b["left_x"], b["right_x"]])  # held at the body point
+        self.assertEqual(small["sized"]["seam_floor_moved"], 2)
+        self.assertLess(big["sized"]["shoulder_x"][0], b["left_x"])
+        self.assertGreater(big["sized"]["shoulder_x"][1], b["right_x"])
+        self.assertGreater(big["sized"]["hem_y"], small["sized"]["hem_y"])
+        _, inset = self.layer(sized_scale=0.8, sized_seam_inset=4)
+        self.assertEqual(inset["sized"]["shoulder_x"], [b["left_x"] + 4, b["right_x"] - 4])
+
+    def tank_base(self, edge):
+        base = self.base.copy()
+        figure = base[:, :, 3] > 0
+        base[figure] = (90, 120, 200, 255)  # skin
+        band = np.zeros(figure.shape, bool)
+        band[edge:int(self.lm["shoulder"]["y"]) + 40] = True
+        base[band & figure] = (128, 128, 128, 255)  # a grey tank with its top edge at row `edge`
+        return base
+
+    def test_collar_cap_on_an_avatar_with_a_tank_and_none_for_an_own_body(self):
+        import copy
+        glm = copy.deepcopy(self.glm)  # collar above the shoulder line (a real T-shirt): the shift is > 0
+        glm["collar"]["y"], glm["collar_bottom"]["y"] = 0, 14
+
+        def run(**kw):
+            return mls.tshirt_layer(self.g, glm, self.lm, self.mask, "keep_shape", sized_scale=1.6, **kw)[1]
+        free = run(base=self.tank_base(1199), source="body")
+        dy = free["sized"]["neck_dy"]
+        self.assertEqual((free["sized"]["neck_cap"], free["sized"]["neck_dy_wanted"]), ("none", dy))
+        self.assertGreater(dy, 4)
+        pre = free["pairs"]["neck_c"][1][1] - dy  # the front neckline before the shift
+        edge = int(np.ceil(pre)) + dy // 2  # the tank starts halfway down the wanted shift
+        capped = run(base=self.tank_base(edge), source="avatar")
+        sz = capped["sized"]
+        self.assertEqual((sz["avatar_top_edge_y"], sz["neck_cap"], sz["neck_dy_wanted"]), (edge, "tank", dy))
+        self.assertLess(sz["neck_dy"], dy)
+        self.assertLessEqual(capped["pairs"]["neck_c"][1][1], edge + 1e-6)  # the front neckline never below the tank
+        self.assertEqual(run(source="avatar")["sized"]["neck_cap"], "no_base")
+        self.assertEqual(run(base=self.tank_base(edge), source="body")["sized"]["neck_dy"], dy)  # own body: no cap
 
     def test_collar_shift_without_binding_the_shoulders(self):
         _, info = self.layer(sized_scale=0.9)
