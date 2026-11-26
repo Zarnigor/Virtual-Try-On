@@ -323,9 +323,37 @@ def keep_shape_drop(glm, blm, s):
     return max(_f(glm["shoulder"]["y"]) - _f(glm["collar"]["y"]), 0.0) * max(s - s_sh, 0.0)
 
 
+SIZED_K = {"neck": 1.0, "shoulder": 0.0, "armpit": 0.0, "chest": 0.0, "waist": 0.0, "hem": 0.0, "cuff": 1.0}
+
+
+def sized_floor(pairs, mask, blm):
+    """Sized render (round 28, benchmark): the round 10 floor on the aligned targets, in place. armpit / chest /
+    waist / hem x never inside the torso edge + SIDE_EASE at the target row (y untouched). (moved, total |dx| px)."""
+    axis = prod._crotch_x(blm)
+    moved, dx = 0, 0.0
+    for r in ("armpit", "chest", "waist", "hem"):
+        for i, sx in enumerate(("_l", "_r")):
+            if r + sx not in pairs:
+                continue
+            q, t, w = pairs[r + sx]
+            nt = _floor_x(t, _torso_floor(mask, blm, t[1], axis)[i], "left" if i == 0 else "right")
+            if nt[0] != t[0]:
+                moved, dx = moved + 1, dx + abs(nt[0] - t[0])
+            pairs[r + sx] = (q, nt, w)
+    return moved, round(dx, 1)
+
+
 def control_points(glm, blm, mask, k_map, fitted, hem_rule=(0.35, 10.0), *, sleeve_variant="r7",
-                   side_floor=False, keep_scale="shoulder"):
-    """(pairs {name: (q garment, p target, weight)}, rejected [names], s). sleeve_variant: module docstring."""
+                   side_floor=False, keep_scale="shoulder", sized_scale=None):
+    """(pairs {name: (q garment, p target, weight)}, rejected [names], s). sleeve_variant: module docstring.
+    sized_scale (round 28, benchmark only, never passed by render_tryon): the garment drawn at its real size; s =
+    sized_scale (body px per cm / garment px per cm), no drop, k = 0 on x and y for every torso group (each target =
+    the aligned real-size point, so the hem lands where the real length puts it, no hem rule), cuffs on the arm
+    direction with the real sleeve length and width (x s, not the torso-length ratio). The side floor and the collar
+    shift are applied by tshirt_layer. None = the output before round 28."""
+    sized = sized_scale is not None
+    if sized:
+        fitted, k_map = False, dict(SIZED_K)
     if sleeve_variant not in SLEEVE_VARIANTS:
         raise ValueError(f"unknown sleeve variant: {sleeve_variant!r}")
     arms = prod.find_arms(mask, blm) if mask.any() else {}
@@ -335,7 +363,9 @@ def control_points(glm, blm, mask, k_map, fitted, hem_rule=(0.35, 10.0), *, slee
         raise MlsUnavailable("shoulder span not positive")
     s = (a_sr - a_sl) / (g_sr - g_sl)
     drop = 0.0
-    if keep_scale == "fit" and not fitted:
+    if sized:
+        s = float(sized_scale)
+    elif keep_scale == "fit" and not fitted:
         s = keep_shape_scale(glm, blm, body_hem_y(blm, *hem_rule))
         drop = keep_shape_drop(glm, blm, s)
         k_map = {**k_map, "shoulder": {"x": k_of(k_map, "shoulder")[0], "y": 0.0}}  # the seam hangs, not pinned up
@@ -380,9 +410,14 @@ def control_points(glm, blm, mask, k_map, fitted, hem_rule=(0.35, 10.0), *, slee
         out = np.array([_f(glm["sleeve_cuff_outer"][side]["x"]), _f(glm["sleeve_cuff_outer"][side]["y"])])
         inn = np.array([_f(glm["sleeve_cuff_inner"][side]["x"]), _f(glm["sleeve_cuff_inner"][side]["y"])])
         S_g = np.array([_f(glm["shoulder"][f"{side}_x"]), g_sy])
-        L_b = float(np.linalg.norm((out + inn) / 2 - S_g)) / max(g_len, 1e-6) * b_len
-        c = np.array([_f(blm["shoulder"][f"{side}_x"]), a_sy]) + d * L_b
-        w = float(np.linalg.norm(out - inn)) * torso_ratio
+        if sized:  # real size: the garment's own sleeve length and cuff width x s, from the aligned shoulder point
+            L_b = float(np.linalg.norm((out + inn) / 2 - S_g)) * s
+            c = aligned(S_g) + d * L_b
+            w = float(np.linalg.norm(out - inn)) * s
+        else:
+            L_b = float(np.linalg.norm((out + inn) / 2 - S_g)) / max(g_len, 1e-6) * b_len
+            c = np.array([_f(blm["shoulder"][f"{side}_x"]), a_sy]) + d * L_b
+            w = float(np.linalg.norm(out - inn)) * torso_ratio
         perp = np.array([-d[1], d[0]])
         if (perp[0] > 0) != (side == "right"):
             perp = -perp
@@ -390,7 +425,7 @@ def control_points(glm, blm, mask, k_map, fitted, hem_rule=(0.35, 10.0), *, slee
         pairs["cuff_in" + sx] = (tuple(inn), fit(inn, c - perp * w / 2, "cuff"), 1.0)
     if fitted:
         _retarget_fitted(pairs, glm, blm, mask, arms, fit, hem_y, rejected, sleeve_variant)
-    elif side_floor:  # keep_shape: k sets y, the x never inside the floor
+    elif side_floor and not sized:  # keep_shape: k sets y, the x never inside the floor (sized: in tshirt_layer)
         axis = prod._crotch_x(blm)
         for r in ("armpit", "chest", "waist", "hem"):
             for side, sx in (("left", "_l"), ("right", "_r")):
@@ -1997,7 +2032,7 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
                  shoulder_fractions=SHOULDER_LINE_FRACTIONS, shoulder_ease=SHOULDER_LINE_EASE,
                  shoulder_edge_alpha=128, sleeve_mode="mls", side_floor_mode="landmarks", hem_mode="off",
                  tube_arm="r11", hem_c_pair=False, armpit_mode="off", cuff_mode="chord", tube_fringe="keep",
-                 keep_scale="shoulder", tube_clip="armhole", keep_neck=False):
+                 keep_scale="shoulder", tube_clip="armhole", keep_neck=False, sized_scale=None):
     """(BGRA layer HxW, info {engine, pairs, rejected, s, neck_opening?, sleeve_hems, runtime, map?}).
     keep_scale (keep_shape only, docs/09 #112): "shoulder" = the scale before #112 | "fit" = keep_shape_scale.
     keep_neck (keep_shape only, docs/09 #121; render_tryon always passes True, the default here is the old output
@@ -2041,8 +2076,13 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
         shoulder_variant = "off"
     if neckline_variant in ("clear_skin", "hole_skin") and source != "avatar":  # docs/02 rule 12, docs/09 #89
         neckline_variant = neckline_variant.replace("_skin", "")
-    if fit_mode == "keep_shape":  # side_floor disabled for keep_shape for now (owner, 2026-11-12): a no-op there
+    sized = sized_scale is not None  # round 28 benchmark (control_points docstring); render_tryon never passes it
+    if sized and fit_mode != "keep_shape":
+        raise ValueError("sized_scale needs fit_mode='keep_shape' (the keep_shape MLS path)")
+    if fit_mode == "keep_shape" and not sized:  # side_floor disabled for keep_shape for now (owner, 2026-11-12)
         side_floor = False
+    if sized:  # round 28: the round 10 floor (landmark mode) is part of the sized render
+        side_floor, side_floor_mode = True, "landmarks"
     t0 = time.perf_counter()
     miss = missing_landmarks(glm)
     if miss:
@@ -2052,7 +2092,7 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
     try:
         pairs, rejected, s = control_points(glm, body_lm, mask, k_map_for(fit_mode), fitted, hem_rule,
                                             sleeve_variant=sleeve_variant, side_floor=side_floor,
-                                            keep_scale=keep_scale)
+                                            keep_scale=keep_scale, sized_scale=sized_scale)
     except (KeyError, TypeError, ValueError, ZeroDivisionError) as e:
         raise MlsUnavailable(f"control points: {e!r}") from e
     lost = [n for n in CORE_PAIRS if n not in pairs]
@@ -2062,9 +2102,19 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
     sline = shoulder_line(pairs, glm, body_lm, mask, img[:, :, 3], shoulder_fractions, shoulder_ease,
                           shoulder_edge_alpha) if shoulder_variant == "line" else None
     raised = collar_floor(pairs, body_lm, mask) if collar_floor_on else None
-    neck_dy = keep_neck_dy(pairs, body_lm) if keep_neck and not fitted else None
-    if neck_dy:  # docs/09 #121
+    neck_dy = keep_neck_dy(pairs, body_lm) if (keep_neck or sized) and not fitted else None
+    if neck_dy and sized:  # round 28 (owner): the collar on the regular collar row, the shoulders NOT bound to the
+        for k, (q, p, w) in list(pairs.items()):  # body (they stay at the real-size aligned y + the same shift)
+            pairs[k] = (q, (p[0], p[1] + neck_dy), w)
+    elif neck_dy:  # docs/09 #121
         keep_neck_pairs(pairs, body_lm, neck_dy)
+    sized_info = None
+    if sized:
+        moved, dx = sized_floor(pairs, mask, body_lm)
+        sized_info = {"s": round(float(s), 5), "neck_dy": int(neck_dy or 0), "floor_moved": moved, "floor_dx_px": dx,
+                      "hem_y": round((pairs["hem_l"][1][1] + pairs["hem_r"][1][1]) / 2, 1),
+                      "body_hem_y": round(body_hem_y(body_lm, *hem_rule), 1),
+                      "shoulder_x": [round(pairs["shoulder_l"][1][0], 1), round(pairs["shoulder_r"][1][0], 1)]}
     mx, my = _inverse_maps(pairs, s, H, W)
     sfm_report = ap_report = ap_base = None
     if side_floor:  # second stage: pairs where the first solve left the garment edge, x floored; solve again
@@ -2299,5 +2349,7 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
         sfm_report["patched_px"] = int(lost.sum())
     if neck_dy is not None:
         info["keep_neck_dy"] = neck_dy
+    if sized_info is not None:
+        info["sized"] = sized_info
     info["runtime"] = time.perf_counter() - t0
     return layer, info

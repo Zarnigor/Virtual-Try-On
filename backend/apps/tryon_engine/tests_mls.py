@@ -1713,3 +1713,82 @@ class OwnBodyRenderTests(MediaTestCase):
                 self.assertEqual((kw["source"], kw["neck_gap_fill"]), ("body", True))  # the flag is on ...
                 self.assertNotIn("neck_gap", debug)  # ... and still never runs for an own body
                 self.assertEqual((report["engine"], report["quality_warnings"]), (engine, []))
+
+
+class SizedScaleTests(SimpleTestCase):
+    """Round 28 benchmark: mls.tshirt_layer(sized_scale=s) draws the garment at its real size. Never passed by
+    render_tryon; None = the output before round 28 (the r7 / r10 / neck fixtures pin that)."""
+
+    def setUp(self):
+        base, self.lm = body()
+        self.base = cv2.resize(warp._bgra(base), (600, 1200))
+        self.mask = warp.figure_mask(self.base)
+        self.g, self.glm = shirt()
+
+    def layer(self, **kw):
+        return mls.tshirt_layer(self.g, self.glm, self.lm, self.mask, "keep_shape", base=self.base, **kw)
+
+    def test_none_is_the_old_output_and_adapt_is_refused(self):
+        a, _ = self.layer(keep_neck=True, keep_scale="fit")
+        b, _ = self.layer(keep_neck=True, keep_scale="fit", sized_scale=None)
+        np.testing.assert_array_equal(a, b)
+        with self.assertRaises(ValueError):
+            mls.tshirt_layer(self.g, self.glm, self.lm, self.mask, "adapt", sized_scale=0.5)
+
+    def test_render_tryon_does_not_pass_it(self):
+        base, lm = body()
+        with mock.patch("apps.tryon_engine.mls.tshirt_layer", wraps=mls.tshirt_layer) as spy:
+            for fit in ("adapt", "keep_shape"):
+                warp.render_tryon(base, lm, [("tshirt", self.g, eng(self.glm))], warp_engine="mls",
+                                  fit_modes={"tshirt": fit})
+        self.assertTrue(spy.called)
+        self.assertFalse(any("sized_scale" in c.kwargs for c in spy.call_args_list))
+
+    def test_targets_are_the_aligned_real_size_points(self):
+        s = 0.9
+        pairs, _, s_out = mls.control_points(self.glm, self.lm, self.mask, mls.k_map_for("keep_shape"), False,
+                                             sized_scale=s)
+        self.assertEqual(s_out, s)
+        g, b = self.glm, self.lm
+        g_cx = (g["shoulder"]["left_x"] + g["shoulder"]["right_x"]) / 2
+        b_cx = (b["shoulder"]["left_x"] + b["shoulder"]["right_x"]) / 2
+
+        def aligned(x, y):
+            return b_cx + (x - g_cx) * s, b["shoulder"]["y"] + (y - g["shoulder"]["y"]) * s
+        for name, row, side in (("shoulder_l", "shoulder", "left"), ("chest_r", "chest", "right"),
+                                ("hem_l", "hem", "left"), ("hem_r", "hem", "right")):
+            np.testing.assert_allclose(pairs[name][1], aligned(g[row][f"{side}_x"], g[row]["y"]), atol=1e-6)
+        self.assertNotAlmostEqual(pairs["hem_l"][1][1], mls.body_hem_y(b), places=0)  # no hem rule
+        # cuffs: the garment's own sleeve length x s from the aligned shoulder point
+        for sx, side in (("_l", "left"), ("_r", "right")):
+            mid_g = (np.array([g["sleeve_cuff_outer"][side]["x"], g["sleeve_cuff_outer"][side]["y"]], float)
+                     + np.array([g["sleeve_cuff_inner"][side]["x"], g["sleeve_cuff_inner"][side]["y"]], float)) / 2
+            L = np.linalg.norm(mid_g - np.array([g["shoulder"][f"{side}_x"], g["shoulder"]["y"]], float)) * s
+            mid_b = (np.array(pairs["cuff_out" + sx][1]) + np.array(pairs["cuff_in" + sx][1])) / 2
+            self.assertAlmostEqual(float(np.linalg.norm(mid_b - np.array(aligned(g["shoulder"][f"{side}_x"],
+                                                                                     g["shoulder"]["y"])))), L, 3)
+
+    def test_bigger_size_moves_the_seam_out_and_the_hem_down(self):
+        _, small = self.layer(sized_scale=0.8)
+        _, big = self.layer(sized_scale=1.0)
+        a, b = small["sized"], big["sized"]
+        self.assertLess(b["shoulder_x"][0], a["shoulder_x"][0])
+        self.assertGreater(b["shoulder_x"][1], a["shoulder_x"][1])
+        self.assertGreater(b["hem_y"], a["hem_y"])
+
+    def test_collar_shift_without_binding_the_shoulders(self):
+        _, info = self.layer(sized_scale=0.9)
+        dy = info["sized"]["neck_dy"]
+        self.assertEqual(info.get("keep_neck_dy"), dy)
+        g, b = self.glm, self.lm
+        want = b["shoulder"]["y"] + dy  # aligned shoulder row (garment shoulder y maps to the body row) + the shift
+        self.assertAlmostEqual(info["pairs"]["shoulder_l"][1][1], want, 6)
+        self.assertGreaterEqual(dy, 0)
+
+    def test_floor_pushes_a_too_narrow_garment_out(self):
+        _, info = self.layer(sized_scale=0.5)
+        self.assertGreater(info["sized"]["floor_moved"], 0)
+        axis = mls.prod._crotch_x(self.lm)
+        for r in ("chest", "waist"):
+            q, t, _ = info["pairs"][r + "_l"]
+            self.assertLessEqual(t[0], mls._torso_floor(self.mask, self.lm, t[1], axis)[0] + 1e-6)

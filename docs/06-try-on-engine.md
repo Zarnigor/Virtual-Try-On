@@ -1911,3 +1911,50 @@ render (the hem is on the ankle line now: length rule, not holes); new holes 20 
 background pocket between #47's hem "ear" corner and the narrower pants, the known #47 corner, T-shirt unchanged)
 and 1 px in #49 on avatar 6 (the open gap between the legs). T-shirt regression fixtures pixel-identical; 229
 `apps.tryon_engine` tests pass.
+
+### Sized render, round 28 (2026-11-26, benchmark, NOT production, no decision)
+Idea (owner): draw a T-shirt at its real size (cm, docs/11) on the body. Keyword
+`mls.tshirt_layer(..., sized_scale=None)` (keep_shape path only; `render_tryon` never passes it; None = the output
+before, fixtures green, `SizedScaleTests`). With `sized_scale=s`:
+- s replaces the shoulder / "fit" scale, no drop; translation as before (shoulder-line centres).
+- k = 0 on x and y for shoulder, armpit, chest, waist, hem: each target is the aligned real-size point (no hem rule).
+- Side floor of round 10 (landmark mode) on armpit / chest / waist / hem x, applied after the collar shift
+  (`mls.sized_floor`), plus the round 10 second stage.
+- Collar (owner): the whole garment moves down so the collar sits on the regular collar row (`keep_neck_dy`, #121);
+  the shoulder targets are NOT bound to the body's shoulder row.
+- Cuffs: arm direction from the aligned shoulder point, length and width = the garment's own x s.
+- `info["sized"]`: s, neck_dy, floor_moved, floor_dx_px, hem_y, body_hem_y, shoulder_x.
+
+Runner `tools/warp-benchmark/run_sized.py` (GARMENTS = size clones, PPC = chest | shoulder | length): production
+render_tryon with keep_shape and production flags, the layer patched in the runner only. body_ppc = figure px /
+height_cm; garment_ppc = chest span / chest_width, shoulder span / shoulder_width, (hem.y - collar.y) / length.
+Data: #110 (S: chest 43, shoulder 36, length 61.5), #111 (M: 46 / 37.5 / 63.5), #112 (XL: 52 / 40 / 68), one photo
+(Uniqlo crew, ghost-mannequin product shot, not a flat lay), 6 avatars.
+
+garment_ppc (px / cm): chest 11.49 / 10.74 / 9.50, shoulder 16.47 / 15.81 / 14.83, length 16.85 / 16.32 / 15.24;
+spread 46.6 / 51.9 / 60.4 %. On this photo the chest landmark span is 494 px, the shoulder span 593 px (the flat chart
+says chest 43 > shoulder 36): the visible front of a rounded torso is about 0.7 x its flat width; shoulder and
+length agree within 2 %.
+
+| PPC | size | seam width on body cm | hem vs body hem row cm | neck dy px | floor moved pairs | uncovered px | excess px | fold max |
+|---|---|---|---|---|---|---|---|---|
+| chest | S / M / XL | 51.6 / 55.2 / 62.4 | +26.5..+32.9 / +32.7..+39.2 / +45.3..+51.7 | 21-43 | 0-4 | 3756-8472 | 15014-120497 | 0.0070 |
+| shoulder | S / M / XL | 36.0 / 37.5 / 40.0 | -0.7..+5.6 / +1.7..+8.2 / +6.0..+12.6 | 3-17 | 0-6 | 2062-13518 | 0-11399 | 0.0073 |
+
+Growth S -> XL per avatar (PPC=shoulder): hem +43.6..+46.7 px = +6.7..+7.1 cm (chart length +6.5 cm), seam width
++25.8..+26.6 px = +4.0 cm (chart +4.0 cm), each seam 12.9-13.3 px out per side. PPC=chest: hem +18.8..+19.0 cm,
+seam width +10.8 cm (the whole photo scaled by the chest ratio 52 / 43).
+Problems seen on the sheets and 2x crops, PPC=shoulder: skin and the grey tank on top of the shoulders between
+the collar and the sleeve, every size, every avatar (largest on av3, av6, smallest on av1 / av4 XL; the real seam
+line is narrower than the body's shoulders, which the shoulder targets are no longer bound to: uncovered
+6007-13518 px on av3 / av6, floor moved 6 pairs up to 211.5 px); small round fabric knobs at the armpit / inner
+cuff (av1, av2, av3, av5, av6 on S and M, fewer on XL); a grey strip between the sleeve underside and the torso
+below the armpit (av2 S, av6 S / M); the sleeve hem cuts straight across the arm and the sleeves stand out
+straight from the seam (MLS sleeves, keep_shape path, no tube); grey tank visible at the neck where the collar
+moved down (av2, av3, av5 every size, av1 XL; not on av4, av6); XL hem corners flare slightly outward (av5, av6).
+PPC=chest: every size about 1.4x its chart size, a dress (hem +26.5..+51.7 cm below the body hem row, mid-thigh
+to knee; seam line 51.6-62.4 cm for a 36-40 cm chart); sleeves reach the elbow and stand out wide, puffed on the
+female avatars (av4, av5); a large grey tank band at the neck on every avatar (neck dy 21-43 px); on XL the torso
+side edge runs over the forearm with a stepped edge and round knobs at the sleeve hem (av4); excess 15014-120497
+px outside the figure. Runtime 0.32-0.46 s (PPC=shoulder), 0.30-0.43 s (PPC=chest).
+Outputs (gitignored): `tools/warp-benchmark/out/sized_chest/`, `tools/warp-benchmark/out/sized_shoulder/`.
