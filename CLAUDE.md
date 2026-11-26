@@ -116,8 +116,8 @@ for about 10 garments in case the network/API is slow.
 - Commands (fill in after scaffolding, keep README in sync): run, test, lint, seed avatars, migrate.
 
 ## Status and next step (READ THIS FIRST in a new session; keep it updated at the end of every step)
-**Latest handoff: `HANDOFF.md` (repo root, 2026-11-19; the only handoff file, the old NEXT_STEPS.md and
-docs/11 were removed): state, round 25 result, next step, open work. Read it first. History: docs/06, docs/09 (last #118).**
+**Latest handoff: `HANDOFF.md` (repo root, 2026-11-26; the only handoff file, the old NEXT_STEPS.md and
+docs/11-session-handoff.md were removed): state, next step, open work. Read it first. History: docs/06, docs/09 (last #130).**
 Last updated: 2026-11-16. The first task (summary + plan) is done. The owner approved the 10-step plan below.
 Work it top to bottom, one step per turn, and tick the box when a step is done and tested.
 
