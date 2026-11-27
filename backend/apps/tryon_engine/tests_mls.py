@@ -1742,7 +1742,8 @@ class SizedScaleTests(SimpleTestCase):
                 warp.render_tryon(base, lm, [("tshirt", self.g, eng(self.glm))], warp_engine="mls",
                                   fit_modes={"tshirt": fit})
         self.assertTrue(spy.called)
-        self.assertFalse(any({"sized_scale", "sized_seam_inset"} & set(c.kwargs) for c in spy.call_args_list))
+        self.assertFalse(any({"sized_scale", "sized_seam_inset", "sized_sleeve_ratio", "sized_shoulder_rest"}
+                             & set(c.kwargs) for c in spy.call_args_list))
 
     def test_targets_are_the_aligned_real_size_points(self):
         s = 1.6  # wider than the body: the seam floor does not act
@@ -1777,7 +1778,7 @@ class SizedScaleTests(SimpleTestCase):
             centre = np.array([at[0], c[1]])  # the cuff centre: on the arm centre line at the real length
             half = np.array(pairs["cuff_out" + sx][1]) - centre  # (cuff_in may be clamped at the armpit, round 7)
             self.assertAlmostEqual(float(half @ d), 0.0, 6)  # the cuff line is perpendicular to the arm
-            self.assertLessEqual(2 * float(np.linalg.norm(half)), at[1] * abs(d[1]) * mls.CUFF_ARM_EASE + 1e-6)
+            self.assertLessEqual(2 * float(np.linalg.norm(half)), at[1] * abs(d[1]) * mls.SLEEVE_MAX_ARM_RATIO + 1e-6)
 
     def test_seam_floor_holds_a_narrow_seam_and_a_bigger_size_moves_it_out(self):
         _, small = self.layer(sized_scale=0.8)
@@ -1829,6 +1830,41 @@ class SizedScaleTests(SimpleTestCase):
         want = b["shoulder"]["y"] + dy  # aligned shoulder row (garment shoulder y maps to the body row) + the shift
         self.assertAlmostEqual(info["pairs"]["shoulder_l"][1][1], want, 6)
         self.assertGreaterEqual(dy, 0)
+
+    def test_shoulder_rest_floors_the_seam_row_and_adds_a_slope_pair_only_below_the_body_edge(self):
+        alpha = self.g[:, :, 3]
+        lm, g = self.lm, self.glm  # body shoulder row 260, neck row 220; garment top edge at the slope x = row 30
+
+        def run(top, dy):
+            pairs = {"shoulder_l": ((g["shoulder"]["left_x"], 30.0), (200.0, 260.0 + dy), 1.0),
+                     "shoulder_r": ((g["shoulder"]["right_x"], 30.0), (400.0, 260.0 + dy), 1.0)}
+            mask = np.zeros((1200, 600), bool)
+            mask[top:] = True
+            return pairs, mls.shoulder_rest(pairs, g, lm, mask, alpha, 1.0, dy)
+        pairs, rep = run(250, 12)  # the body edge at 250: the aligned top edge (272) is below 247
+        self.assertEqual(rep["shoulder_y_floored"], 2)
+        self.assertEqual((pairs["shoulder_l"][1][1], pairs["shoulder_r"][1][1]), (260.0, 260.0))
+        self.assertEqual(rep["slope_pairs"], ["shoulder_slope_l", "shoulder_slope_r"])
+        self.assertEqual(pairs["shoulder_slope_l"][1][1], 250 - mls.SHOULDER_SLOPE_LIFT)
+        pairs, rep = run(300, 0)  # the body edge at 300: the aligned edge (260) is above 297, nothing pulls it
+        self.assertEqual((rep["shoulder_y_floored"], rep["slope_pairs"]), (0, []))
+        self.assertNotIn("shoulder_slope_l", pairs)
+
+    def test_shoulder_rest_off_is_round_29(self):
+        _, on = self.layer(sized_scale=0.9)
+        _, off = self.layer(sized_scale=0.9, sized_shoulder_rest=False)
+        self.assertIn("slope_pairs", on["sized"])
+        self.assertNotIn("slope_pairs", off["sized"])
+        self.assertFalse(any(k.startswith("shoulder_slope") for k in off["pairs"]))
+
+    def test_cuff_cap_ratio(self):
+        _, a = self.layer(sized_scale=1.6, sized_sleeve_ratio=1.2)
+        _, b = self.layer(sized_scale=1.6, sized_sleeve_ratio=1.5)
+        for side in ("left", "right"):
+            ca, cb = a["sized"]["cuff"][side], b["sized"]["cuff"][side]
+            self.assertLessEqual(ca["ratio"], 1.2 + 1e-3)
+            self.assertLessEqual(cb["ratio"], 1.5 + 1e-3)
+            self.assertGreaterEqual(cb["cuff_w"], ca["cuff_w"])
 
     def test_floor_pushes_a_too_narrow_garment_out(self):
         _, info = self.layer(sized_scale=0.5)

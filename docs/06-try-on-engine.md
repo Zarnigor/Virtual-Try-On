@@ -2003,3 +2003,55 @@ the sleeve underside and the torso below the armpit (av6 S / M); the seam does n
 shoulders are wider than the XL seam (av2, av3, av5). PPC=armpit: every size about 1.37x its chart size again (a
 dress: hem +19.7..+41.2 cm, seam 49.5-59.9 cm for a 36-40 cm chart, excess up to 98361 px).
 Outputs (gitignored): `tools/warp-benchmark/out/sized_median_inset0/`, `sized_armpit_inset0/`, `sized_median_inset4/`.
+
+### Sized render, round 30 (2026-11-26, benchmark, NOT production, no decision)
+Owner review of round 29: the size difference is visible and correct; two defects fixed, plan B column added.
+- Shoulders rest on the body (`mls.shoulder_rest`, keyword `sized_shoulder_rest=True`; False = round 29), after the
+  collar shift: the shoulder targets' y never below the body shoulder row (up allowed); per side a slope pair from
+  the garment's top edge at 50 % between the collar edge and the shoulder point to (aligned x, body top edge -
+  `SHOULDER_SLOPE_LIFT` 3 px), added only when the aligned point lands below that target.
+- Sleeve cap: sized cuff width = min(real cuff x s, arm width across the arm x `sized_sleeve_ratio`, default
+  `SLEEVE_MAX_ARM_RATIO` 1.35); `_cuffs_on_arm(cap_ratio=CUFF_ARM_EASE)` keeps adapt unchanged; `info["sized"]["cuff"]`.
+- Plan B (runner only, no engine change): the production adapt render with the T-shirt layer changed before the
+  compositor: rows below the chest target row remapped so the hem lands on collar row + real length x body_ppc;
+  from the armpit row down the torso run (alpha run through the axis) scaled around the axis by
+  f = max(1, 2 x chest_width / body chest), ramped over 20 rows.
+Runner `run_sized.py` (`SLEEVE_RATIO`, `SHOULDER_REST`); shoulder_top_skin_px = the round 8b band anchored on the body
+shoulder points (the same box in every cell), measured on each sized cell rendered with and without the shoulder rest.
+Data #110 S / #111 M / #112 XL, 6 avatars, PPC=median, inset 0.
+
+shoulder_top_skin_px round 29 -> round 30 (S / M / XL), SLEEVE_RATIO 1.35:
+| avatar | S | M | XL | slope pairs (S / M / XL) | seam y floored |
+|---|---|---|---|---|---|
+| av1 male slim | 828 -> 828 | 883 -> 883 | 1011 -> 1011 | 0 / 0 / 0 | 0 |
+| av2 male average | 1004 -> 960 | 925 -> 925 | 1067 -> 1067 | 2 / 0 / 0 | 0 |
+| av3 male plus | 1007 -> 812 | 946 -> 816 | 795 -> 793 | 2 / 2 / 1 | 0 |
+| av4 female slim | 1583 -> 1169 | 1578 -> 1247 | 1432 -> 1372 | 2 / 1 / 0 | 2 / 2 / 2 |
+| av5 female average | 1004 -> 1004 | 999 -> 999 | 1103 -> 1103 | 0 / 0 / 0 | 0 |
+| av6 female plus | 1650 -> 983 | 1837 -> 1086 | 1978 -> 1231 | 2 / 2 / 2 | 2 / 2 / 2 |
+
+Cuff / arm width: 1.35 (the cap) on av1, av2, av4, av5 every size; av3 1.19-1.34 and av6 1.17-1.32 (the real cuff is
+narrower than the cap). SLEEVE_RATIO 1.2 / 1.5: the ratios follow the cap (av2 1.36-1.50 at 1.5); shoulder top skin
+within 12 px of 1.35; uncovered within 220 px (av6 XL 6501 at 1.2), excess within 300 px of 1.35 (e.g. av1 S uncovered 1982 / 1947 / 1925,
+excess 2243 / 2368 / 2543 at 1.2 / 1.35 / 1.5).
+
+| column | hem vs body hem row cm | hem S -> XL | width | uncovered px | excess px | shoulder top skin |
+|---|---|---|---|---|---|---|
+| sized (1.35) | -1.5..+11.8 | +6.3..+6.9 cm | seam 36.0-46.7 cm (floor holds on av2, av3, av5) | 987-9460 | 0-8343 | 793-1372 |
+| plan B | S -4.8..+2.4, XL +1.7..+8.9 | +6.5 cm (42.0-43.3 px) | f S 1.0 (av4 1.049), XL 1.0 (av3, av6), 1.061 (av2), 1.156 (av1, av5), 1.268 (av4); widened by up to 75 px | 1185-11044 | 923-11669 | 559-1055 (the adapt render's) |
+Fold max 0.0032 (sized), runtime 0.33-0.51 s per sized render.
+
+Remaining problems (sheet + 2x crops, SLEEVE_RATIO 1.35): a slanted skin strip on the outer deltoid between the
+garment's top edge and the sleeve on the plus avatars (av6 every size, smallest on XL; av3 S / M) and a sliver at the
+left shoulder top on av4 S and av5 S: the slope pair only acts at 50 % between the collar and the seam, the skin left
+is outside the seam point, where the body silhouette (deltoid) is wider than the floored seam; av1 and av5 got no
+slope pair (their aligned top edge is already above the body edge - 3 px) and their skin is unchanged; a little grey
+tank at the shoulder tops near the neck on av6 S / M; the sleeves still balloon on av5 every size and flare out like
+wings on av4 S / M (the cap makes the cuff wider, the sleeve body between the seam and the cuff stays a puff); the
+XL right cuff of av5 is ruffled with knobs; the knobs at the inner cuff remain on av6 S / M; the grey tank still
+shows inside the neckline on av2 and av5 (collar shift capped to 0, the hole polygon opens below neck_c). Plan B: on
+the widened XL (av1, av4, av5) the torso steps out under the sleeves at the armpit row and the sleeve bottoms are cut
+flat where the torso run starts (at that row the sleeve is part of the torso run and is scaled with it); the plan B
+shoulders and sleeves are the adapt render's (no size change there).
+Outputs (gitignored): `tools/warp-benchmark/out/sized_median_inset0_ratio1.35_rest1/`, `..._ratio1.2_rest1/`,
+`..._ratio1.5_rest1/`.
