@@ -17,8 +17,9 @@ round 31 (sized_sleeve="adapt", sleeve_variant=SLEEVE_VARIANT) | the largest siz
 Sized cell: production render_tryon with fit_modes keep_shape and production flags; only in this runner
 mls.tshirt_layer gets sized_scale=s, sized_seam_inset=INSET, sized_sleeve_ratio=SLEEVE_RATIO,
 sized_shoulder_rest=SHOULDER_REST, sized_sleeve, sleeve_variant (round 31 only), base (the avatar image),
-source="avatar" and debug_map. Every size is rendered and labelled with the apps/sizing verdict for that avatar
-(ok / katta / mos emas): the runner does not go through the fit gate (production refuses "mos emas").
+source="avatar" and debug_map. Every size is labelled with the apps/sizing verdict for that avatar (ok / katta / mos emas); a
+"mos emas" cell is not rendered (a large grey X in its place, not counted in the totals), as production refuses it
+(SIZE_MISMATCH).
 
 Scale: body_ppc = (foot_bottom.y - head_top.y) / height_cm. garment_ppc from the armpit span / chest_width, the
 shoulder span / shoulder_width and (hem.y - collar.y) / length; PPC = armpit | shoulder | length | median (default).
@@ -126,6 +127,15 @@ def render_sized(base, lm, gi, glm, s, mode, variant=None):
         return warp.render_tryon(base, lm, [("tshirt", gi, glm)], H, W, fit_modes={"tshirt": "keep_shape"}, **flags)
 
 
+def x_cell():
+    """A "mos emas" cell: white canvas with a large grey X (the size is not rendered, as production refuses it)."""
+    img = np.full((H, W, 3), 255, np.uint8)
+    m = 60
+    for p, q in (((m, m + 100), (W - m, H - m - 100)), ((W - m, m + 100), (m, H - m - 100))):
+        cv2.line(img, p, q, (150, 150, 150), 18, cv2.LINE_AA)
+    return img
+
+
 def figure_mask(base):
     return warp.figure_mask(cv2.resize(warp._bgra(base), (W, H)))
 
@@ -220,6 +230,15 @@ for av in avatars:
                              engine_landmarks("tshirt", g0.landmarks))
     row = [label(img.copy(), [f"av{av.pk} {av.sex} {av.build}", "current adapt"])]
     for rnd, g, variant in cols:
+        name, var, v = g.name or f"#{g.pk}", variant or flags.get("mls_sleeve"), verdict(g, av)
+        tag = "round 30" if rnd == "r30" else f"round 31 {var}"
+        if v == "mos emas":  # as production (SIZE_MISMATCH): not rendered, a large X in its place
+            results.append({"avatar": av.pk, "build": f"{av.sex} {av.build}", "garment": g.pk, "name": name,
+                            "sizes": g.sizes, "round": rnd, "variant": var, "verdict": v, "skipped": True})
+            cells_img[(av.pk, g.pk, rnd, var)] = x_cell()
+            row.append(label(x_cell(), [f"{tag}: {name}", f"chest {g.sizes['chest_width']} cm, {v}",
+                                        "not rendered"]))
+            continue
         gi = cv2.imread(g.image.path, cv2.IMREAD_UNCHANGED)
         glm = engine_landmarks("tshirt", g.landmarks)
         ppc = garment_ppc(glm, g.sizes)
@@ -229,9 +248,6 @@ for av in avatars:
         rt = time.perf_counter() - t0
         info = dbg.get("mls") or {}
         sz = info.get("sized")
-        name = g.name or f"#{g.pk}"
-        var = variant or flags.get("mls_sleeve")
-        v = verdict(g, av)
         rec = {"avatar": av.pk, "build": f"{av.sex} {av.build}", "garment": g.pk, "name": name, "sizes": g.sizes,
                "round": rnd, "variant": var, "verdict": v, "engine": dbg.get("engine"),
                "body_ppc": round(body_ppc, 4), "runtime_s": round(rt, 3)}
@@ -252,7 +268,6 @@ for av in avatars:
                        rejected=info.get("rejected", []))
         results.append(rec)
         cells_img[(av.pk, g.pk, rnd, var)] = img
-        tag = "round 30" if rnd == "r30" else f"round 31 {var}"
         sk = rec.get("arm_band_skin") or ["-", "-"]
         row.append(label(img.copy(), [f"{tag}: {name}", f"chest {g.sizes['chest_width']} cm, {v}",
                                       f"arm skin {sk[0]} / {sk[1]}",
@@ -286,6 +301,10 @@ lines = [RUN, "", "| avatar | size | round (variant) | verdict | arm band skin L
          "sleeve cm L / R (chart) | cuff / arm L / R | shoulder top skin | gap | excess | fold | runtime s |",
          "|" + "---|" * 13]
 for r in results:
+    if r.get("skipped"):
+        lines.append(f"| av{r['avatar']} {r['build']} | {r['name']} | {r['round']} ({r['variant']}) | {r['verdict']} | "
+                     "not rendered (X) |")
+        continue
     if "fold" not in r:
         lines.append(f"| av{r['avatar']} | {r['name']} | {r['round']} | {r['verdict']} | no sized render: "
                      f"{r.get('error', '')} |")
@@ -302,13 +321,14 @@ def tot(rs, key):
 
 
 ok = [r for r in results if "fold" in r]
-lines += ["", "## Totals per column (all avatars)", "", "| column | arm band skin | cuff wave | shoulder top skin | gap "
-          "| excess | max fold | mean runtime s |", "|---|---|---|---|---|---|---|---|"]
+lines += ["", "## Totals per column (rendered cells only: \"mos emas\" cells are X, not counted)", "",
+          "| column | rendered avatars | arm band skin | cuff wave | shoulder top skin | gap "
+          "| excess | max fold | mean runtime s |", "|---|---|---|---|---|---|---|---|---|"]
 for rnd, g, variant in cols:
     var = variant or prod_var
     rs = [r for r in ok if r["round"] == rnd and r["garment"] == g.pk and r["variant"] == var]
     if rs:
-        lines.append(f"| {rnd} {var} {g.name or g.pk} | {tot(rs, 'arm_band_skin')} | {tot(rs, 'cuff_wave')} | "
+        lines.append(f"| {rnd} {var} {g.name or g.pk} | {len(rs)} | {tot(rs, 'arm_band_skin')} | {tot(rs, 'cuff_wave')} | "
                      f"{sum(r['shoulder_top_skin'] for r in rs)} | {sum(r['gap_px'] for r in rs)} | "
                      f"{sum(r['excess_px'] for r in rs)} | {max(r['fold'] for r in rs)} | "
                      f"{round(sum(r['runtime_s'] for r in rs) / len(rs), 2)} |")

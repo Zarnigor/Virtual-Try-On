@@ -2073,7 +2073,9 @@ so the sleeve has no underside and fans out from the shoulder; and the cuffs wer
 - Ablation (prototype, av3-av6, S / XL): "adapt" without the armpit move (`mls.SIZED_SLEEVE_ARMPIT = False`) makes the
   wings larger; the armpit move is what gives the sleeve its underside.
 Runner `run_sized.py` (`SLEEVE_VARIANT` r7 | C, `CROP_AVATARS`): columns current adapt | S M XL round 30 (production
-variant C) | S M XL round 31 | XL round 31 C; every size rendered and labelled with its verdict (no fit gate).
+variant C) | S M XL round 31 | XL round 31 C; every size labelled with its verdict; a "mos emas" cell is not
+rendered (a large grey X, as production refuses it with SIZE_MISMATCH) and not counted in the totals (the totals
+below are from the run before that change, every cell rendered).
 Metrics: arm_band_skin_px (figure px not covered, outward of the body armpit x, from the round 8b band top down to
 the cell's cuff line), cuff_wave_px (drawn sleeve end along the arm at 15 points across the cuff, max - min offset),
 gap / excess px, fold, cuff / arm ratio, sleeve length shoulder target -> cuff middle.
