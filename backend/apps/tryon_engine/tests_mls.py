@@ -1857,6 +1857,47 @@ class SizedScaleTests(SimpleTestCase):
         self.assertNotIn("slope_pairs", off["sized"])
         self.assertFalse(any(k.startswith("shoulder_slope") for k in off["pairs"]))
 
+    def test_sized_sleeve_r30_is_the_default_and_unknown_is_refused(self):
+        a, ia = self.layer(sized_scale=0.9)
+        b, ib = self.layer(sized_scale=0.9, sized_sleeve="r30")
+        np.testing.assert_array_equal(a, b)
+        self.assertNotIn("armpit_moved", ia["sized"])
+        with self.assertRaises(ValueError):
+            self.layer(sized_scale=0.9, sized_sleeve="tube")
+
+    def test_sized_sleeve_adapt_puts_the_armpit_and_cuffs_where_adapt_does(self):
+        s = 0.9
+        _, info = self.layer(sized_scale=s, sized_sleeve="adapt")
+        P, lm = info["pairs"], self.lm
+        self.assertEqual(sorted(info["sized"]["armpit_moved"]), ["armpit_l", "armpit_r"])
+        arms = mls.prod.find_arms(self.mask, lm)
+        for side, sx, out in (("left", "_l", -1.0), ("right", "_r", 1.0)):
+            self.assertAlmostEqual(P["armpit" + sx][1][1], float(lm["armpit"]["y"]))  # the body's armpit row
+            c = (np.array(P["cuff_out" + sx][1]) + np.array(P["cuff_in" + sx][1])) / 2
+            at = mls._arm_at(arms, side, c[1])
+            self.assertAlmostEqual(c[0], at[0], places=3)  # on the arm centre line
+            S = np.array(P["shoulder" + sx][1])  # from the FINAL shoulder target, real length x s
+            S_g = np.array([self.glm["shoulder"][f"{side}_x"], self.glm["shoulder"]["y"]], float)
+            q = (np.array(P["cuff_out" + sx][0]) + np.array(P["cuff_in" + sx][0])) / 2
+            d = mls.arm_direction(self.mask, lm, side, arms)
+            np.testing.assert_allclose((c - S) @ d, np.linalg.norm(q - S_g) * s, rtol=0.05)
+            self.assertLessEqual(info["sized"]["cuff"][side]["ratio"], mls.SLEEVE_MAX_ARM_RATIO + 1e-3)
+            self.assertLess(P["cuff_in" + sx][1][0] * out, P["cuff_out" + sx][1][0] * out)
+
+    def test_sized_sleeve_adapt_variant_c_adds_the_cuff_mid_pair(self):
+        _, r7 = self.layer(sized_scale=0.9, sized_sleeve="adapt", sleeve_variant="r7")
+        _, c = self.layer(sized_scale=0.9, sized_sleeve="adapt", sleeve_variant="C")
+        self.assertFalse(any(k.startswith("cuff_mid") for k in r7["pairs"]))
+        self.assertTrue(any(k.startswith("cuff_mid") for k in c["pairs"]))
+
+    def test_render_tryon_does_not_pass_sized_sleeve(self):
+        base, lm = body()
+        with mock.patch("apps.tryon_engine.mls.tshirt_layer", wraps=mls.tshirt_layer) as spy:
+            for fit in ("adapt", "keep_shape"):
+                warp.render_tryon(base, lm, [("tshirt", self.g, eng(self.glm))], warp_engine="mls",
+                                  fit_modes={"tshirt": fit})
+        self.assertFalse(any("sized_sleeve" in c.kwargs for c in spy.call_args_list))
+
     def test_cuff_cap_ratio(self):
         _, a = self.layer(sized_scale=1.6, sized_sleeve_ratio=1.2)
         _, b = self.layer(sized_scale=1.6, sized_sleeve_ratio=1.5)

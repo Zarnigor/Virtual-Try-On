@@ -2055,3 +2055,53 @@ flat where the torso run starts (at that row the sleeve is part of the torso run
 shoulders and sleeves are the adapt render's (no size change there).
 Outputs (gitignored): `tools/warp-benchmark/out/sized_median_inset0_ratio1.35_rest1/`, `..._ratio1.2_rest1/`,
 `..._ratio1.5_rest1/`.
+
+### Sized render, round 31 (2026-11-27, benchmark, NOT production, no decision)
+Owner review of round 30: the sized path is better than plan B, the sleeves are bad (bell / wing shapes). Plan B is
+dropped from the runner.
+Cause (pairs dumped on av4 / av5 / av6, S and XL): the sized armpit target is the real-size aligned point, and the
+flat garment's armhole is deep: on av4 S it lands at y 388 against the body armpit row 323, next to cuff_in (195, 383),
+so the sleeve has no underside and fans out from the shoulder; and the cuffs were placed before the collar shift
+(neck_dy 12-16 px moved them down, off the arm centre line) and the shoulder rest.
+- `mls.tshirt_layer(sized_sleeve="r30" | "adapt")`, default "r30" (= round 30, pixel-identical; render_tryon never
+  passes it). "adapt" (`mls.sized_adapt_sleeves`), after the collar shift, the shoulder rest and the side floor:
+  armpit target as production adapt (body armpit row, underarm torso edge + SIDE_EASE, x floored); cuff_* / smid_* /
+  cuff_mid set again by `_cuffs_on_arm` from the FINAL shoulder targets: sleeve length = garment shoulder point -> cuff
+  middle x s along the arm direction, cuff width = min(real x s, arm x SLEEVE_MAX_ARM_RATIO 1.35); arm centre line,
+  perpendicular cuff, smid pairs, `_validate_fitted` crossing clamp, cuff_mid for variant C. Torso, shoulders
+  (round 30 rest + slope pair), collar, hem and side floor unchanged.
+- Ablation (prototype, av3-av6, S / XL): "adapt" without the armpit move (`mls.SIZED_SLEEVE_ARMPIT = False`) makes the
+  wings larger; the armpit move is what gives the sleeve its underside.
+Runner `run_sized.py` (`SLEEVE_VARIANT` r7 | C, `CROP_AVATARS`): columns current adapt | S M XL round 30 (production
+variant C) | S M XL round 31 | XL round 31 C; every size rendered and labelled with its verdict (no fit gate).
+Metrics: arm_band_skin_px (figure px not covered, outward of the body armpit x, from the round 8b band top down to
+the cell's cuff line), cuff_wave_px (drawn sleeve end along the arm at 15 points across the cuff, max - min offset),
+gap / excess px, fold, cuff / arm ratio, sleeve length shoulder target -> cuff middle.
+Data #110 S / #111 M / #112 XL, 6 avatars, PPC=median, ratio 1.35.
+
+Totals over the 6 avatars (arm band skin L + R, cuff wave L + R):
+| column | arm band skin | cuff wave | shoulder top skin | gap | excess | max fold |
+|---|---|---|---|---|---|---|
+| round 30 S / M / XL | 3171 / 2445 / 1516 | 150 / 153 / 141 | 5756 / 5956 / 6577 | 27019 / 20832 / 15864 | 7506 / 11402 / 22048 | 0.0032 / 0.0023 / 0.0031 |
+| round 31 r7 S / M / XL | 5415 / 4634 / 3477 | 104 / 104 / 93 | 5159 / 5429 / 6105 | 32078 / 25607 / 20256 | 6163 / 8976 / 16608 | 0.0050 / 0.0058 / 0.0075 |
+| round 31 C S / M / XL | 1953 / 1383 / 710 | 74 / 71 / 62 | 5120 / 5406 / 6111 | 28667 / 22420 / 17584 | 5999 / 8557 / 15504 | 0.0057 / 0.0068 / 0.0084 |
+
+Per avatar, arm band skin round 30 -> round 31 C (S, XL): av1 349 -> 286, 98 -> 46; av2 433 -> 338, 214 -> 157;
+av3 643 -> 320, 362 -> 121; av4 288 -> 167, 16 -> 11; av5 212 -> 168, 28 -> 30; av6 1246 -> 674, 798 -> 345.
+Sleeve length: round 31 = 17.5-18.0 cm (S), 18.2-18.7 (M), 19.5-20.0 (XL) from the shoulder target, the same in r7
+and C (round 30 measured the same way on its own targets: 17.5-19.6 / 18.3-20.5 / 19.5-22.0, the collar shift made
+it longer). #110's chart sleeve_length 34.5 cm is not comparable: it matches centre back -> cuff (half the shoulder
+width 18 + 17.7 = 35.7), not shoulder seam -> cuff; #111 / #112 have no sleeve_length.
+Cuff / arm ratio unchanged (1.35 on av1, av2, av4, av5; av3 1.19-1.34, av6 1.17-1.32). Runtime 0.44-0.52 s.
+
+Reading: variant r7 is worse than round 30 (its smid_out sits on the arm centre + ease, not on the deltoid edge, so a
+slanted skin strip opens on the outer upper arm on every avatar); variant C (smid_out from the deltoid edge, cuff_mid)
+is better on every size: arm band skin -38 / -43 / -53 %, cuff wave -51 / -54 / -56 %, excess -20 / -25 / -30 %,
+shoulder top skin -11 / -9 / -7 %. Sleeves now hang along the arm on av4 / av5 (no wings), the knobs at the inner
+cuff are gone on av4 / av5 / av6 S.
+Remaining problems: gap +6 / +8 / +11 % (C): the armpit target on the body armpit row leaves a few uncovered px at the
+torso side under the sleeve (light grey tank / background slivers at the inner cuff on av5); a slight bulb at the
+sleeve end (the cuff at 1.35 x the arm, the mid-sleeve at 1.1); av6 still 286 / 59 px of deltoid skin on XL (674 on S);
+fold up to 0.0084 (round 30 0.0032), still < 1 %; the grey tank inside the neckline on av2 / av5 (round 30, unchanged).
+Outputs (gitignored): `tools/warp-benchmark/out/sized31_median_ratio1.35_r7/`, `..._C/` (sheet_sized.png,
+crop_sleeves_av4.png, crop_sleeves_av5.png, table_sized.md, results_sized.json).

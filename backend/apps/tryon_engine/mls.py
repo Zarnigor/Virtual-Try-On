@@ -405,6 +405,45 @@ def sized_floor(pairs, mask, blm):
     return moved, round(dx, 1)
 
 
+SIZED_SLEEVES = ("r30", "adapt")  # keyword tshirt_layer(sized_sleeve=), round 31
+SIZED_SLEEVE_ARMPIT = True  # round 31: the armpit target moves to the adapt one (False: only for the ablation run)
+
+
+def sized_adapt_sleeves(pairs, glm, blm, mask, s, sleeve_variant, cap_ratio, report, armpit=True):
+    """Round 31 (sized render, sized_sleeve="adapt"), in place, after the collar shift, the shoulder rest and the side
+    floor: the sleeve pairs are set again with the production adapt (round 7) rule from the FINAL shoulder targets,
+    so the collar shift no longer moves the cuffs off the arm. armpit: the armpit target goes where adapt puts it
+    (the body's armpit row, underarm torso edge + SIDE_EASE, x floored; the real-size armhole depth put it near the
+    cuff row, so the sleeve had no underside). The real size sets only the sleeve length (garment shoulder point ->
+    cuff middle x s, from the shoulder target along the arm) and the cuff width (min(real x s, arm x cap_ratio)).
+    report: dict filled with "cuff" (per side) and "armpit_moved" [names]."""
+    for k in [k for k in pairs if k.startswith(("cuff_mid", "smid_"))]:
+        del pairs[k]
+    arms = prod.find_arms(mask, blm) if mask.any() else {}
+    report["armpit_moved"] = []
+    if armpit:
+        axis = prod._crotch_x(blm)
+        y = _f(blm["armpit"]["y"])
+        l, r = _side_edges(mask, blm, "armpit", y, axis)
+        l, r = _underarm_edges(mask, arms, axis, (l, r))
+        e = SIDE_EASE * (r - l)
+        for side, sx, bx in (("left", "_l", l - e), ("right", "_r", r + e)):
+            if "armpit" + sx in pairs:
+                q = pairs["armpit" + sx][0]
+                pairs["armpit" + sx] = (q, _floor_x((bx, y), bx, side), 1.0)
+                report["armpit_moved"].append("armpit" + sx)
+    rejected = []
+    report["cuff"] = {}
+    _cuffs_on_arm(pairs, glm, blm, mask, arms, lambda q, b, group: tuple(np.asarray(b, float)), rejected,
+                  sleeve_variant, length=lambda sleeve_px: sleeve_px * s, width=lambda cuff_px: cuff_px * s,
+                  origin=lambda side, sx: np.array(pairs["shoulder" + sx][1], float),
+                  cap_ratio=cap_ratio, report=report["cuff"])
+    _validate_fitted(pairs, rejected)
+    if sleeve_variant == "C":
+        _add_cuff_mid(pairs, rejected)
+    return rejected
+
+
 def control_points(glm, blm, mask, k_map, fitted, hem_rule=(0.35, 10.0), *, sleeve_variant="r7",
                    side_floor=False, keep_scale="shoulder", sized_scale=None,
                    sized_seam_inset=0.0, sized_report=None, sized_sleeve_ratio=SLEEVE_MAX_ARM_RATIO):
@@ -2134,7 +2173,7 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
                  tube_arm="r11", hem_c_pair=False, armpit_mode="off", cuff_mode="chord", tube_fringe="keep",
                  keep_scale="shoulder", tube_clip="armhole", keep_neck=False, sized_scale=None,
                  sized_seam_inset=SHOULDER_SEAM_INSET, sized_sleeve_ratio=SLEEVE_MAX_ARM_RATIO,
-                 sized_shoulder_rest=True):
+                 sized_shoulder_rest=True, sized_sleeve="r30"):
     """(BGRA layer HxW, info {engine, pairs, rejected, s, neck_opening?, sleeve_hems, runtime, map?}).
     keep_scale (keep_shape only, docs/09 #112): "shoulder" = the scale before #112 | "fit" = keep_shape_scale.
     keep_neck (keep_shape only, docs/09 #121; render_tryon always passes True, the default here is the old output
@@ -2167,6 +2206,8 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
         raise ValueError(f"unknown cuff mode: {cuff_mode!r}")
     if tube_fringe not in TUBE_FRINGES:
         raise ValueError(f"unknown tube fringe: {tube_fringe!r}")
+    if sized_sleeve not in SIZED_SLEEVES:
+        raise ValueError(f"unknown sized sleeve: {sized_sleeve!r}")
     if fit_mode == "keep_shape":  # armpit modes: adapt only (rounds 13c / 14 benchmark), a no-op in keep_shape
         armpit_mode = "off"
     if fit_mode == "keep_shape":  # hem smoothing / garment hem / hem_c pair: adapt only (rounds 12, 12b)
@@ -2230,6 +2271,11 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
         sized_rep.update(shoulder_rest(pairs, glm, body_lm, mask, img[:, :, 3], s, int(neck_dy or 0)))
     if sized:
         moved, dx = sized_floor(pairs, mask, body_lm)
+        if sized_sleeve == "adapt":  # round 31: the adapt sleeve rule from the final shoulder targets
+            sl_rep = {}
+            rejected += sized_adapt_sleeves(pairs, glm, body_lm, mask, s, sleeve_variant, sized_sleeve_ratio, sl_rep,
+                                            armpit=SIZED_SLEEVE_ARMPIT)
+            sized_rep.update(cuff=sl_rep["cuff"], armpit_moved=sl_rep["armpit_moved"])
         sized_info = {**sized_rep, "s": round(float(s), 5), "neck_dy": int(neck_dy or 0), "floor_moved": moved,
                       "floor_dx_px": dx,
                       "hem_y": round((pairs["hem_l"][1][1] + pairs["hem_r"][1][1]) / 2, 1),
