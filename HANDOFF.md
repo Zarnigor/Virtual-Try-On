@@ -14,16 +14,17 @@ bitta qadam, raqamlar, yangi teshik 0, toza rasmlar).
   - `03ed566` docs(rules): docs/02 rule 20 (avatar yoʻli avatarning oʻz oʻlchamlarini ishlatadi)
   Faqat lokal (push qilinmagan, egasi keyin push qiladi):
   - `ec3c8c8` docs(handoff), `b14fbb5` feat(garments): `clone_garment` buyrugʻi
-  - `c89818a` sized render round 28, `1151cff` round 29, `9e40f82` round 30, `85c1292` round 31, `09a1734`, round 32 (shu commit)
+  - `c89818a` sized render round 28, `1151cff` round 29, `9e40f82` round 30, `85c1292` round 31,
+    `09a1734` (runner X, round 32 da qaytarildi), `51edb54` round 32 (plan B), keyin shu handoff commit i
 - Commit qilinmaydi: `IMAGE_*.jpg`, `smt.txt`, `tools/warp-benchmark/run_pants28.py`, har qanday `out/` papka.
   `flags.py` va `prompts/04` ga tegilmaydi.
-- Testlar (2026-11-27): 557 backend (round 31, ~10 min), tsc, lint, 99 vitest; `own_body_path.py` ALL OK
+- Testlar (2026-11-27): 557 backend (round 32, ~10 min), tsc, lint, 99 vitest; `own_body_path.py` ALL OK
   (`FIT_CHECK_ENABLED=1`, `TRYON_WARP=mls` va `parts`). Migratsiya `bodies/0003` qoʻllangan.
 - Dev DB: #110 (S: koʻkrak 43, yelka 36, uzunlik 61.5), #111 "Uniqlo crew M", #112 "Uniqlo crew XL" (user 16)
   bitta rasmning oʻlcham nusxalari (`clone_garment`), sized benchmark shular bilan ishlaydi.
 - `.env`: `AI_DEV_BYPASS=1`, `BODY_AI_CHECK_ENABLED=0`, `TRYON_WARP=mls`; `FIT_CHECK_ENABLED` default 0.
 
-## 2. Oxirgi ishlar (#122–#130, sized render round 28–30)
+## 2. Oxirgi ishlar (#122–#130, sized render round 28–32)
 
 - **`manage.py clone_garment --id <id> --sizes '<json>' [--name] [--stretch] [--dry-run]`** (`b14fbb5`): yangi
   kiyim, rasm faylining oʻz nusxasi bilan (birini oʻchirish ikkinchisining rasmini oʻchirmaydi), landmarklar,
@@ -80,7 +81,9 @@ bitta qadam, raqamlar, yangi teshik 0, toza rasmlar).
 
 - **Sized render:** egasi round 31 (r7 yoki C, `out/sized31_median_ratio1.35_C/`) va round 32 plan B (split yoki
   overlay, `out/sized32_planB_median/`) ni koʻradi va sized C yoki plan B overlay ni tanlaydi. Qaror boʻlmaguncha
-  production oʻzgarmaydi, docs/09 yozuvi yoʻq.
+  production oʻzgarmaydi, docs/09 yozuvi yoʻq. Ochiq: sized C da qoʻltiq ostida tirqish (gap +6..+11 %), yeng uchida
+  kichik puf, av6 deltoid terisi; overlay da tana yeng ostidan chiqqan joyda pogʻona (av4 / av5 XL), yelka choki
+  kengaymaydi, av6 XL da 759 px yon kontur (etak emas).
 - **docs/11 5-qadam:** mavjud kiyimlarga haqiqiy sm (`set_garment_sizes`; dev DB da faqat #110–#112 da oʻlcham bor,
   flag 1 da qolganlari `GARMENT_SIZE_MISSING`), 6 avatar x kiyim jadvali, `FIT_RULES` ni sozlash,
   `FIT_CHECK_ENABLED=1`, `build_demo` qayta.
@@ -123,6 +126,9 @@ docker compose exec -T backend python manage.py clone_garment --id <id> --sizes 
 docker compose cp tools/warp-benchmark/. backend:/tmp/warp-benchmark
 docker compose exec -T -e GARMENTS=110,111,112 -e SLEEVE_VARIANT=C backend python manage.py shell < tools/warp-benchmark/run_sized.py
 docker compose cp backend:/tmp/warp_benchmark/sized31_median_ratio1.35_C/. tools/warp-benchmark/out/sized31_median_ratio1.35_C/
+# plan B (round 32): compare_sized_planB.png, planB_sleeve_check.png, table_planB.md
+docker compose exec -T -e GARMENTS=110,111,112 -e PLAN_B=1 backend python manage.py shell < tools/warp-benchmark/run_sized.py
+docker compose cp backend:/tmp/warp_benchmark/sized32_planB_median/. tools/warp-benchmark/out/sized32_planB_median/
 ```
 Engine oʻzgarishlari bir xil tartibda: eski xatti-harakatni default qiladigan keyword, before | after sheet lar va
 gate (yangi teshik 0) bilan runner, keyin sozlama (`settings/base.py` + `flags.py`, `docker-compose.yml` x2,
