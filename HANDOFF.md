@@ -14,7 +14,7 @@ bitta qadam, raqamlar, yangi teshik 0, toza rasmlar).
   - `03ed566` docs(rules): docs/02 rule 20 (avatar yoʻli avatarning oʻz oʻlchamlarini ishlatadi)
   Faqat lokal (push qilinmagan, egasi keyin push qiladi):
   - `ec3c8c8` docs(handoff), `b14fbb5` feat(garments): `clone_garment` buyrugʻi
-  - `c89818a` sized render round 28, `1151cff` round 29, `9e40f82` round 30, round 31 (shu commit)
+  - `c89818a` sized render round 28, `1151cff` round 29, `9e40f82` round 30, `85c1292` round 31, `09a1734`, round 32 (shu commit)
 - Commit qilinmaydi: `IMAGE_*.jpg`, `smt.txt`, `tools/warp-benchmark/run_pants28.py`, har qanday `out/` papka.
   `flags.py` va `prompts/04` ga tegilmaydi.
 - Testlar (2026-11-27): 557 backend (round 31, ~10 min), tsc, lint, 99 vitest; `own_body_path.py` ALL OK
@@ -28,7 +28,7 @@ bitta qadam, raqamlar, yangi teshik 0, toza rasmlar).
 - **`manage.py clone_garment --id <id> --sizes '<json>' [--name] [--stretch] [--dry-run]`** (`b14fbb5`): yangi
   kiyim, rasm faylining oʻz nusxasi bilan (birini oʻchirish ikkinchisining rasmini oʻchirmaydi), landmarklar,
   turi, fit_mode, gender, visibility, status, egasi koʻchiriladi; oʻlchamlar API qoidasi bilan tekshiriladi.
-- **Sized render, benchmark (production oʻzgarmagan, docs/06 "Sized render, round 28 / 29 / 30 / 31", docs/09 yozuvi
+- **Sized render, benchmark (production oʻzgarmagan, docs/06 "Sized render, round 28 / 29 / 30 / 31 / 32", docs/09 yozuvi
   yoʻq, qaror yoʻq):** keyword `mls.tshirt_layer(sized_scale=s)` (keep_shape yoʻli; `None` = piksel-bir xil,
   `render_tryon` hech qachon bermaydi). Futbolka haqiqiy oʻlchamida chiziladi: s = tana px/sm / kiyim px/sm; tana,
   qoʻltiq, koʻkrak, bel, etak nuqtalari haqiqiy oʻlchamdagi joyida (k = 0, etak qoidasi yoʻq); round 10 yon chegarasi;
@@ -49,6 +49,11 @@ bitta qadam, raqamlar, yangi teshik 0, toza rasmlar).
     r30 ga nisbatan S / M / XL: qoʻldagi teri -38 / -43 / -53 %, manjet toʻlqini -51 / -54 / -56 %, ortiqcha
     -20 / -25 / -30 %; gap +6 / +8 / +11 %, fold <= 0.0084. Variant r7 r30 dan yomon (deltoid terisi). Qolgan
     muammolar docs/06 round 31 da (qoʻltiq ostida tirqish, yeng uchida kichik puf, av6 deltoid terisi).
+  - Round 32 (plan B, faqat runner, `PLAN_B=1`): "mos emas" kataklar hamma sheet da chiziladi (X yoʻq). Etak cheklovi:
+    plan B etagi production adapt etagidan yuqori emas (S / M da -0.9..-4.8 sm -> 0.0). Yeng: tasdiqlangan "split"
+    yengni qoʻltiq qatorida yirtadi (ramp da 2.5-30.6 px siljish), "overlay" (yeng kesib olinadi, tana yolgʻiz
+    kengayadi, yeng ustiga qaytadi) x1.0 yengidan farq 8 katakda 11690 -> 1176 px (-90 %). `compare_sized_planB.png`
+    va `planB_sleeve_check.png` `out/sized32_planB_median/` da.
   - Runner: `tools/warp-benchmark/run_sized.py` (GARMENTS, PPC, INSET, SLEEVE_RATIO, SHOULDER_REST); natijalar
     `tools/warp-benchmark/out/sized_*` (gitignored).
 
@@ -73,8 +78,8 @@ bitta qadam, raqamlar, yangi teshik 0, toza rasmlar).
 
 ## 3. Keyingi qadam (egasi tanlaydi)
 
-- **Sized render:** egasi round 31 sheet larini koʻradi (`out/sized31_median_ratio1.35_C/sheet_sized.png`,
-  `crop_sleeves_av4.png`, `crop_sleeves_av5.png`; r7 uchun `..._r7/`) va r7 yoki C ni tanlaydi. Qaror boʻlmaguncha
+- **Sized render:** egasi round 31 (r7 yoki C, `out/sized31_median_ratio1.35_C/`) va round 32 plan B (split yoki
+  overlay, `out/sized32_planB_median/`) ni koʻradi va sized C yoki plan B overlay ni tanlaydi. Qaror boʻlmaguncha
   production oʻzgarmaydi, docs/09 yozuvi yoʻq.
 - **docs/11 5-qadam:** mavjud kiyimlarga haqiqiy sm (`set_garment_sizes`; dev DB da faqat #110–#112 da oʻlcham bor,
   flag 1 da qolganlari `GARMENT_SIZE_MISSING`), 6 avatar x kiyim jadvali, `FIT_RULES` ni sozlash,

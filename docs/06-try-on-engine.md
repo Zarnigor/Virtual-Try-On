@@ -2073,9 +2073,8 @@ so the sleeve has no underside and fans out from the shoulder; and the cuffs wer
 - Ablation (prototype, av3-av6, S / XL): "adapt" without the armpit move (`mls.SIZED_SLEEVE_ARMPIT = False`) makes the
   wings larger; the armpit move is what gives the sleeve its underside.
 Runner `run_sized.py` (`SLEEVE_VARIANT` r7 | C, `CROP_AVATARS`): columns current adapt | S M XL round 30 (production
-variant C) | S M XL round 31 | XL round 31 C; every size labelled with its verdict; a "mos emas" cell is not
-rendered (a large grey X, as production refuses it with SIZE_MISMATCH) and not counted in the totals (the totals
-below are from the run before that change, every cell rendered).
+variant C) | S M XL round 31 | XL round 31 C; every size labelled with its verdict and rendered (a short-lived X
+placeholder for "mos emas" was removed again in round 32; the totals below have every cell).
 Metrics: arm_band_skin_px (figure px not covered, outward of the body armpit x, from the round 8b band top down to
 the cell's cuff line), cuff_wave_px (drawn sleeve end along the arm at 15 points across the cuff, max - min offset),
 gap / excess px, fold, cuff / arm ratio, sleeve length shoulder target -> cuff middle.
@@ -2107,3 +2106,66 @@ sleeve end (the cuff at 1.35 x the arm, the mid-sleeve at 1.1); av6 still 286 / 
 fold up to 0.0084 (round 30 0.0032), still < 1 %; the grey tank inside the neckline on av2 / av5 (round 30, unchanged).
 Outputs (gitignored): `tools/warp-benchmark/out/sized31_median_ratio1.35_r7/`, `..._C/` (sheet_sized.png,
 crop_sleeves_av4.png, crop_sleeves_av5.png, table_sized.md, results_sized.json).
+
+### Plan B sleeve split + hem clamp, round 32 (2026-11-27, benchmark, runner only, NOT production, no decision)
+Owner review of the round 30 sheet: every plan B cell with width x1.0 looks clean, every cell with a larger factor has
+broken sleeves, worse as the factor grows (av4 XL x1.268 worst): the torso width scaling is the only cause (from the
+armpit row the alpha run through the axis was scaled, and below the armpit the sleeve is part of that run). Owner
+2026-11-27: every size is rendered on every sheet, "mos emas" included (labelled, no fit gate; the round 31 X
+placeholders are removed).
+Runner `run_sized.py PLAN_B=1` (no engine change): columns current adapt | sized round 31 C S / M / XL | plan B S /
+M / XL (`compare_sized_planB.png`); `planB_sleeve_check.png`: per avatar, the 2x shoulders + sleeves of the x1.0 cell
+(av4 has none: the production adapt render, the same layer with factor 1) | its widest plan B cell in round 30 /
+split / overlay. Three plan B modes:
+- round 30 (before);
+- split (the approved plan): per row the torso between the body torso edges (`mls.torso_side_edges`, the arm/torso
+  boundary while the arm touches) is scaled around the axis, the px outward of them shifted by the distance that edge
+  moved. Fails: the sleeve spans the armpit row and the factor ramps in below it, so the sleeve part above the armpit
+  stays and the part below moves out by the full shift: the ramp skew = 2.5-30.6 px over the 20 ramp rows (L / R:
+  av1 XL 17.6 / 18.4, av4 M 13.9 / 13.7, av4 XL 30.6 / 30.0, av5 XL 19.8 / 18.8), the sleeve is torn at the
+  armpit row;
+- overlay: the sleeves (px outward of the body torso edges, rows above the lowest adapt cuff target +
+  `CUFF_MARGIN` 10) are cut out, the torso alone is widened around the axis, the sleeves are put back on top unchanged
+  (shift 0: the shoulders and sleeves are the adapt render's, as in round 30). Used in `compare_sized_planB.png`.
+Both fixed modes: hem clamp (below) and the vertical stretch starts below the sleeve bottom (max(chest target row,
+lowest cuff target + 10)), so the sleeves keep their rows.
+Hem (item 3): "hem cm" = (plan B hem row - the body hem-rule row) / body px per cm, the hem-rule row is where the
+production adapt render puts the hem (its hem targets, 0.0 cm on every avatar); negative = the real length puts the
+hem that much above it, shorter than production, the shorts' waistband / underwear shows. Rule: the plan B hem is never
+above the adapt hem; T-shirts have no length zone in `apps/sizing` (chest and shoulder only), so no size is "mos emas"
+for length and the clamp always applies. Clamped: av2 S -2.1 -> 0.0, M -0.1 -> 0.0; av3 S -4.8 -> 0.0, M -2.8 -> 0.0;
+av5 S -0.9 -> 0.0; av6 S -3.2 -> 0.0, M -1.2 -> 0.0; every other cell unchanged (+1.1 .. +8.9 cm).
+Sleeve shape diff = per side min over a constant dx of |x1.0 sleeve XOR cell sleeve shifted back by dx| (rows body
+shoulder - 10 .. sleeve bottom, outward of the torso edge; for round 30 / split the edge line moves with the torso
+edge), summed over L + R. Lost px = figure px from the chest row down covered by the adapt render and not by plan B.
+
+| avatar | size | verdict | factor | hem cm before -> after (adapt) | sleeve diff px round 30 / split / overlay | lost px round 30 / split / overlay |
+|---|---|---|---|---|---|---|
+| av1 | S | mos emas | 1.0 | +1.5 -> +1.5 (0.0) | - (x1.0) | 58 / 52 / 52 |
+| av1 | M | ok | 1.022 | +3.5 -> +3.5 | 306 / 197 / 26 | 51 / 17 / 17 |
+| av1 | XL | ok | 1.156 | +8.0 -> +8.0 | 1807 / 1364 / 210 | 0 / 0 / 0 |
+| av2 | S | mos emas | 1.0 | -2.1 -> 0.0 | - | 3145 / 0 / 0 |
+| av2 | M | mos emas | 1.0 | -0.1 -> 0.0 | - | 34 / 0 / 0 |
+| av2 | XL | ok | 1.061 | +4.4 -> +4.4 | 776 / 641 / 102 | 0 / 0 / 0 |
+| av3 | S | mos emas | 1.0 | -4.8 -> 0.0 | - | 8594 / 0 / 0 |
+| av3 | M | mos emas | 1.0 | -2.8 -> 0.0 | - | 4962 / 0 / 0 |
+| av3 | XL | mos emas | 1.0 | +1.7 -> +1.7 | - | 62 / 57 / 57 |
+| av4 | S | ok | 1.049 | +2.4 -> +2.4 | 767 / 563 / 56 | 0 / 0 / 0 |
+| av4 | M | ok | 1.122 | +4.4 -> +4.4 | 1893 / 1444 / 153 | 0 / 0 / 0 |
+| av4 | XL | katta | 1.268 | +8.9 -> +8.9 | 4167 / 3111 / 352 | 0 / 0 / 0 |
+| av5 | S | mos emas | 1.0 | -0.9 -> 0.0 | - | 1457 / 0 / 0 |
+| av5 | M | mos emas | 1.022 | +1.1 -> +1.1 | 210 / 181 / 32 | 0 / 0 / 0 |
+| av5 | XL | ok | 1.156 | +5.6 -> +5.6 | 1764 / 1241 / 245 | 0 / 0 / 0 |
+| av6 | S | mos emas | 1.0 | -3.2 -> 0.0 | - | 6426 / 0 / 0 |
+| av6 | M | mos emas | 1.0 | -1.2 -> 0.0 | - | 2444 / 0 / 0 |
+| av6 | XL | ok | 1.0 | +3.3 -> +3.3 | - | 759 / 759 / 759 |
+
+Sleeve diff, sum over the 8 widened cells: round 30 11690, split 8742 (-25 %), overlay 1176 (-90 %); overlay per
+cell 26-352 px (the widened torso showing under the arm between the sleeve and the torso, rows armpit .. sleeve
+bottom). Lost px after the clamp: 0 on every widened cell; 17-57 px on av1 S / M and av3 XL and 759 on av6 XL
+(x1.0, hem +3.3 cm: not the hem; the vertical stretch moves the side contour below the sleeves; also in round 30).
+Remaining (overlay): a small step where the widened torso comes out from under the sleeve's inner cuff corner (av4
+XL, av5 XL); the shoulders are not widened with the torso (adapt seam), so on x1.268 the sleeve sits on a torso
+wider than its own armhole.
+Outputs (gitignored): `tools/warp-benchmark/out/sized32_planB_median/` (compare_sized_planB.png,
+planB_sleeve_check.png, table_planB.md, results_planB.json).
