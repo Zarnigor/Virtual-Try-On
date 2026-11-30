@@ -3,8 +3,8 @@ it) against the approved benchmark call of mls.tshirt_layer, on the DB garments 
 
     docker compose exec -T backend python manage.py shell < tools/tryon_check/prod_vs_bench.py
 
-Adapt garments ADAPT (default 28, 43, 40) x every avatar: diff px must be 0. keep_shape garments KEEP (default 44,
-45) x every avatar: production with the flags on against production with every flag off: 0 px. The gender rule of
+Adapt garments ADAPT (default 28, 43, 40) x every avatar: diff px must be 0. keep_shape garments KEEP (default
+45; #44 is adapt now) x every avatar: production with the flags on against production with every flag off: 0 px. The gender rule of
 POST tryon/ is not applied here (the engine is called directly). Exit status 1 when a pair differs.
 """
 import os
@@ -20,9 +20,10 @@ from apps.tryon_engine import mls, warp
 from apps.tryon_engine.flags import render_flags
 
 ADAPT = [int(v) for v in os.environ.get("ADAPT", "28,43,40").split(",")]
-KEEP = [int(v) for v in os.environ.get("KEEP", "44,45").split(",")]
+KEEP = [int(v) for v in os.environ.get("KEEP", "45").split(",")]
 BENCH = dict(sleeve_variant="C", side_floor=True, side_floor_mode="mask", hem_mode="garment", sleeve_mode="tube",
-             tube_arm="finished", armpit_mode="r14", cuff_mode="hem", tube_fringe="drop")  # docs/09 #105, #106
+             tube_arm="finished", armpit_mode="r14", cuff_mode="hem", tube_fringe="drop",
+             tube_clip="arm", last_guard="off")  # docs/09 #105, #106, #113; #133: no side floor last guard
 OFF = dict(mls_tube=False, mls_side_floor="off", mls_armpit="off", mls_hem="mls", mls_cuff="chord", mls_fringe="keep")
 flags = render_flags("avatar")
 print("flags:", {k: flags[k] for k in ("warp_engine", "mls_sleeve", "mls_tube", "mls_side_floor", "mls_armpit",

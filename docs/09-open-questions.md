@@ -818,3 +818,30 @@ _(none blocking P0)_
       (`BODY_SIZE_MISSING ["shoulder_width"]`) until this change. The check tool was stale (pants #51 deleted, no
       sizes): fixed. Neck-gap fill: source="body" on both engines, tested.
     - Not changed: MLS rules, `FIT_RULES`, the fit gate logic, `flags.py`, prompt 02 still not wired (#110).
+
+## Decided 2026-11-30: sized render path and its sleeves
+131. **2026-11-30: the sized render goes on with sized C (round 31), not plan B** (owner, after the round 31 / 32
+    sheets). The sleeves are redrawn along the arm (option 3: cuff perpendicular to the arm) with the REAL sleeve
+    length (garment shoulder point -> cuff middle x s), not the production adapt length rule. Benchmark round 33
+    (`sized_sleeve="arm"`, docs/06 "Sized render, round 33"). Production unchanged; wiring into `render_tryon`
+    (setting, garments with sizes only) is a later step after the owner reviews round 33.
+    Round 33 gate accepted by the owner (2026-11-30): av6 147 / 115 / 42 px = a 1-3 px column on the arm/torso
+    boundary below the cuff (av1-av5 0-2 px); `tube_sleeves` unchanged.
+
+## Decided 2026-11-30: speed
+132. **2026-11-30: render and upload speed** (owner; the team lead asked why it is slow). Pixel-identical engine
+    speed-ups in production (docs/06 "Speed, 2026-11-30": T-shirt adapt 2.45 -> 1.29 s, outfit 2.72 -> 1.56 s,
+    0 / 48 cases differ). Worker concurrency 10 -> 4 (`CELERY_CONCURRENCY`, owner) with the rembg models preloaded
+    per process (`REMBG_PRELOAD=1`); body uploads reuse one rembg session. Frontend polls 0.5 s for the first 15 s.
+    Open (owner): a faster garment rembg model (quality sheet first), downscaling large garment photos at upload.
+133. **2026-11-30: the round 12b last guard is off in production** (owner, after the numbers in docs/06 "Speed"):
+    render_tryon passes `last_guard="off"` for adapt T-shirts with the side floor "mask" (`_mls_adapt_kwargs`,
+    `tshirt_config.last_guard: "off"`); `mls.tshirt_layer` keeps "full" as its default (benchmarks, fixtures). No
+    setting (flags.py is not touched). Accepted exception to "no new holes": 65 layer px in 19 of 48 adapt renders
+    (1-14 px each, at the arm/torso crease, a cuff corner, 3 single px at the collar), final images 25-422 px. Speed:
+    adapt T-shirt 1.29 -> 0.77 s, T-shirt + pants 1.56 -> 1.01 s (production = benchmark + last_guard off: 0 px on
+    #28 / #43 / #40 x 6, `prod_vs_bench.py`, which also gained the missing `tube_clip="arm"` of #113 and KEEP 45).
+    rembg models compared on 8 raw photos (`tools/rembg_compare/run.py`, sheet `tools/rembg_compare/out/sheet.png`):
+    isnet-general-use 2.6 s | u2netp 0.48 s (IoU vs isnet: T-shirts 0.995-0.997; mannequin 0.83, keeps the mannequin
+    neck; pants 0.28, keeps the background between and beside the legs) | silueta 0.89 s (T-shirts 0.987-0.992,
+    mannequin 0.82, pants 0.57). Model not changed: owner to decide.

@@ -183,7 +183,7 @@ class TaskTests(MediaTestCase):
                     "armpit": "off", "hem": "mls", "cuff": "chord", "fringe": "keep"}
             if mode == "adapt":  # the settings defaults (docs/09 #105, #106)
                 want.update(sleeve="C", tube=True, side_floor="mask", armpit="r14", hem="garment", cuff="hem",
-                            fringe="drop", tube_clip="arm")  # tube_clip: docs/09 #113
+                            fringe="drop", tube_clip="arm", last_guard="off")  # docs/09 #113, #133
             else:  # docs/09 #112, #121
                 want["keep_scale"] = "fit"
                 self.assertGreaterEqual(cfg[gid]["keep_neck_dy"], 0)
@@ -1487,6 +1487,7 @@ ON = dict(warp_engine="mls", mls_sleeve="C", mls_tube=True, mls_side_floor="mask
 BENCH = dict(sleeve_variant="C", side_floor=True, side_floor_mode="mask", hem_mode="garment", sleeve_mode="tube",
              tube_arm="finished", armpit_mode="r14", cuff_mode="hem",
              tube_fringe="drop")  # the benchmark call (docs/06 rounds 14, 15, 16)
+PROD = {**BENCH, "last_guard": "off"}  # production = the benchmark call without the last guard (docs/09 #133)
 
 
 def _prod_layer(gid, pk, mode="adapt", **flags):
@@ -1501,19 +1502,21 @@ def _prod_layer(gid, pk, mode="adapt", **flags):
 class ProductionTshirtConfigTests(SimpleTestCase):
     """docs/09 #105: render_tryon gives adapt T-shirts sleeve C + tube "finished" + armpit r14 + side floor "mask" +
     hem "garment" (+ docs/09 #106: cuff "hem" + fringe "drop"); flags TRYON_MLS_TUBE / _SIDE_FLOOR / _ARMPIT / _HEM /
-    _CUFF / _FRINGE, each off value = the behaviour before."""
+    _CUFF / _FRINGE, each off value = the behaviour before. docs/09 #133: with the side floor "mask" production skips
+    the round 12b last guard (last_guard="off", tshirt_config last_guard "off")."""
 
     def test_production_is_the_benchmark_call_on_28_43_40(self):
         for gid in ("28", "43", "40"):
             for pk in range(1, 7):
                 with self.subTest(garment=gid, avatar=pk):
                     layer, dbg, (g, glm, blm, mask) = _prod_layer(gid, pk, **ON)
-                    want, _ = mls.tshirt_layer(g, glm, blm, mask, "adapt", 1200, 600, (0.35, 10.0), **BENCH)
+                    want, _ = mls.tshirt_layer(g, glm, blm, mask, "adapt", 1200, 600, (0.35, 10.0), **PROD)
                     self.assertEqual(int((layer != want).any(2).sum()), 0)
                     self.assertEqual(dbg["engine"], "mls")
                     self.assertEqual(dbg["tshirt_config"], {"fit_mode": "adapt", "engine": "mls", "sleeve": "C",
                                                             "tube": True, "side_floor": "mask", "armpit": "r14",
-                                                            "hem": "garment", "cuff": "hem", "fringe": "drop"})
+                                                            "hem": "garment", "cuff": "hem", "fringe": "drop",
+                                                            "last_guard": "off"})
                     self.assertNotIn("tube_fallback", dbg["quality_warnings"])
 
     def test_keep_shape_is_unchanged_on_44_45(self):
@@ -1558,14 +1561,17 @@ class ProductionTshirtConfigTests(SimpleTestCase):
             "fringe": (dict(mls_fringe="keep"), ("tube_fringe",), dict(fringe="keep")),
         }
         on_cfg = {"fit_mode": "adapt", "engine": "mls", "sleeve": "C", "tube": True, "side_floor": "mask",
-                  "armpit": "r14", "hem": "garment", "cuff": "hem", "fringe": "drop"}
+                  "armpit": "r14", "hem": "garment", "cuff": "hem", "fringe": "drop", "last_guard": "off"}
         for name, (off, drop, cfg) in cases.items():
             with self.subTest(flag=name):
                 layer, dbg, (g, glm, blm, mask) = _prod_layer("28", 3, **{**ON, **off})
-                kw = {k: v for k, v in BENCH.items() if k not in drop}
+                kw = {k: v for k, v in PROD.items() if k not in drop}
                 want, _ = mls.tshirt_layer(g, glm, blm, mask, "adapt", 1200, 600, (0.35, 10.0), **kw)
                 self.assertEqual(int((layer != want).any(2).sum()), 0)
-                self.assertEqual(dbg["tshirt_config"], {**on_cfg, **cfg})
+                exp = {**on_cfg, **cfg}
+                if exp["side_floor"] == "off":  # no side floor: no last guard to skip
+                    exp.pop("last_guard")
+                self.assertEqual(dbg["tshirt_config"], exp)
 
     def test_tube_that_skips_a_side_falls_back_to_mls_sleeves(self):
         real = mls.tube_sleeves
@@ -1577,13 +1583,13 @@ class ProductionTshirtConfigTests(SimpleTestCase):
 
         with mock.patch("apps.tryon_engine.mls.tube_sleeves", side_effect=one_side_fails) as tube:
             layer, dbg, (g, glm, blm, mask) = _prod_layer("28", 1, **ON)
-        self.assertEqual(tube.call_count, 2)  # the layer and the "mask" guard's reference layer; none in the re-render
+        self.assertEqual(tube.call_count, 1)  # the layer only (docs/09 #133: no last guard layer); none in the re-render
         self.assertEqual(dbg["quality_warnings"], ["tube_fallback"])
         self.assertEqual((dbg["tshirt_config"]["tube"], dbg["tshirt_config"]["armpit"]), (False, "off"))
         self.assertEqual((dbg["tshirt_config"]["cuff"], dbg["tshirt_config"]["fringe"]), ("chord", "keep"))
         self.assertEqual(dbg["engine"], "mls")
         want, _ = mls.tshirt_layer(g, glm, blm, mask, "adapt", 1200, 600, (0.35, 10.0), sleeve_variant="C",
-                                   side_floor=True, side_floor_mode="mask", hem_mode="garment")
+                                   side_floor=True, side_floor_mode="mask", hem_mode="garment", last_guard="off")
         self.assertEqual(int((layer != want).any(2).sum()), 0)
 
     def test_unknown_option_raises(self):
@@ -1890,6 +1896,40 @@ class SizedScaleTests(SimpleTestCase):
         self.assertFalse(any(k.startswith("cuff_mid") for k in r7["pairs"]))
         self.assertTrue(any(k.startswith("cuff_mid") for k in c["pairs"]))
 
+    def test_sized_sleeve_arm_redraws_the_sleeve_along_the_arm(self):
+        """Round 33: the round 31 pairs, then the production adapt tube on both sides; the drawn cuff is the tube's
+        own segment, perpendicular to the body sleeve axis, its middle at real length x s along the arm."""
+        s = 0.9
+        _, adapt = self.layer(sized_scale=s, sized_sleeve="adapt", sleeve_variant="C")
+        layer, info = self.layer(sized_scale=s, sized_sleeve="arm", sleeve_variant="C")
+        self.assertNotIn("tube", adapt)
+        self.assertEqual(set(info["pairs"]), set(adapt["pairs"]))  # same pairs as round 31
+        for k in info["pairs"]:
+            np.testing.assert_allclose(info["pairs"][k][1], adapt["pairs"][k][1])
+        lm, P = self.lm, info["pairs"]
+        arms = mls.prod.find_arms(self.mask, lm)
+        for side, sx in (("left", "_l"), ("right", "_r")):
+            t = info["tube"][side]
+            self.assertNotIn("skipped", t)
+            a, b = (np.array(v, float) for v in info["sleeve_hems"][side][:2])
+            np.testing.assert_allclose(np.array(t["cuff"], float), [a, b])
+            (m0, m1) = (np.array(v, float) for v in t["axis_body"])
+            d = (m1 - m0) / np.linalg.norm(m1 - m0)
+            self.assertLess(abs((b - a) @ d) / np.linalg.norm(b - a), 0.02)  # cuff perpendicular to the sleeve axis
+            c = (a + b) / 2
+            S = np.array(P["shoulder" + sx][1])
+            S_g = np.array([self.glm["shoulder"][f"{side}_x"], self.glm["shoulder"]["y"]], float)
+            q = (np.array(P["cuff_out" + sx][0]) + np.array(P["cuff_in" + sx][0])) / 2
+            da = mls.arm_direction(self.mask, lm, side, arms)
+            np.testing.assert_allclose((c - S) @ da, np.linalg.norm(q - S_g) * s, rtol=0.05)  # real length x s
+        self.assertTrue((layer[:, :, 3] > 0).any())
+
+    def test_sized_sleeve_arm_needs_sized_scale(self):
+        a, _ = self.layer()
+        b, ib = self.layer(sized_sleeve="arm")  # no sized_scale: ignored, the keep_shape output as before
+        np.testing.assert_array_equal(a, b)
+        self.assertNotIn("tube", ib)
+
     def test_render_tryon_does_not_pass_sized_sleeve(self):
         base, lm = body()
         with mock.patch("apps.tryon_engine.mls.tshirt_layer", wraps=mls.tshirt_layer) as spy:
@@ -1914,3 +1954,49 @@ class SizedScaleTests(SimpleTestCase):
         for r in ("chest", "waist"):
             q, t, _ = info["pairs"][r + "_l"]
             self.assertLessEqual(t[0], mls._torso_floor(self.mask, self.lm, t[1], axis)[0] + 1e-6)
+
+
+class LastGuardTests(SimpleTestCase):
+    """Speed work 2026-11-30: tshirt_layer(last_guard=) "full" (default, the round 12b last guard as before) | "fast"
+    | "both" | "off" (benchmark only; render_tryon never passes it)."""
+
+    def setUp(self):
+        base, self.lm = body()
+        self.mask = warp.figure_mask(cv2.resize(warp._bgra(base), (600, 1200)))
+        self.g, self.glm = shirt()
+        self.kw = dict(sleeve_variant="C", side_floor=True, side_floor_mode="mask", sleeve_mode="tube",
+                       tube_arm="finished")
+
+    def layer(self, **kw):
+        return mls.tshirt_layer(self.g, self.glm, self.lm, self.mask, "adapt", 1200, 600, **{**self.kw, **kw})
+
+    def test_full_is_the_default_and_unknown_is_refused(self):
+        a, ia = self.layer()
+        b, ib = self.layer(last_guard="full")
+        np.testing.assert_array_equal(a, b)
+        self.assertIn("patched_px", ia["side_floor_mask"])
+        with self.assertRaises(ValueError):
+            self.layer(last_guard="none")
+
+    def test_both_applies_the_full_guard_and_reports_the_fast_one(self):
+        a, _ = self.layer()
+        b, ib = self.layer(last_guard="both")
+        np.testing.assert_array_equal(a, b)
+        for k in ("fast_patched_px", "fast_vs_full_diff_px", "fast_missed_px", "fast_extra_px"):
+            self.assertIn(k, ib["side_floor_mask"])
+
+    def test_off_never_covers_more_than_full(self):
+        a, _ = self.layer()
+        b, ib = self.layer(last_guard="off")
+        self.assertNotIn("patched_px", ib["side_floor_mask"])
+        self.assertEqual(int(((b[:, :, 3] >= 128) & (a[:, :, 3] < 128)).sum()), 0)
+
+    def test_render_tryon_skips_the_last_guard_only_with_the_mask_floor(self):  # docs/09 #133
+        base, lm = body()
+        for side_floor, want in (("mask", "off"), ("off", None)):
+            with mock.patch("apps.tryon_engine.mls.tshirt_layer", wraps=mls.tshirt_layer) as spy:
+                _, _, dbg = warp.render_tryon(base, lm, [("tshirt", self.g, eng(self.glm))], warp_engine="mls",
+                                              mls_tube=True, mls_side_floor=side_floor)
+            with self.subTest(side_floor=side_floor):
+                self.assertEqual(spy.call_args_list[0].kwargs.get("last_guard"), want)
+                self.assertEqual(dbg["tshirt_config"].get("last_guard"), want)

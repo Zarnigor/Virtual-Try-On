@@ -405,7 +405,12 @@ def sized_floor(pairs, mask, blm):
     return moved, round(dx, 1)
 
 
-SIZED_SLEEVES = ("r30", "adapt")  # keyword tshirt_layer(sized_sleeve=), round 31
+LAST_GUARDS = ("full", "fast", "both", "off")  # "off": benchmark only, the 12b last guard skipped  # keyword tshirt_layer(last_guard=), speed 2026-11-30
+SIZED_SLEEVES = ("r30", "adapt", "arm")  # keyword tshirt_layer(sized_sleeve=), rounds 31 / 33
+# round 33 (sized_sleeve="arm"): the round 31 sleeve pairs, then the sleeve is redrawn along the arm by tube_sleeves
+# with the production adapt tube config (docs/09 #105, #106, #113); the real size sets its length and cuff width
+SIZED_ARM_TUBE = {"sleeve_mode": "tube", "tube_arm": "finished", "cuff_mode": "hem", "tube_fringe": "drop",
+                  "tube_clip": "arm"}
 SIZED_SLEEVE_ARMPIT = True  # round 31: the armpit target moves to the adapt one (False: only for the ablation run)
 
 
@@ -735,6 +740,12 @@ def _add_side_floor_pairs(pairs, glm, blm, mask, alpha, mx, my, rejected):
 
 
 def torso_side_edges(mask, blm, ys, axis):
+    """_torso_side_edges, memoised per mask content + arguments (speed, 2026-11-30; same result)."""
+    ys = list(ys)
+    return prod.memo("torso_side_edges", mask, [blm, ys, float(axis)], lambda: _torso_side_edges(mask, blm, ys, axis))
+
+
+def _torso_side_edges(mask, blm, ys, axis):
     """Round 12 (docs/06 "Side coverage, round 12"): per body row in `ys` and side, the torso edge x and its source:
     "mask" (the torso run through the axis; per side clean when its distance from the axis is <= SIDE_TOUCH x the
     landmark half-span), else "interp" (an arm touches: linear between the nearest clean rows of that side above and
@@ -1389,14 +1400,18 @@ def validate(pairs):
 # ---------- warp ----------
 
 def mls_rigid_inverse(p, q, k, V, alpha=1.0):
-    d = V[:, None, :] - p[None, :, :]
-    w = k[None, :] / np.maximum((d ** 2).sum(-1), 1e-6) ** alpha
-    W = w.sum(1, keepdims=True)
-    ps = (w[..., None] * p[None]).sum(1) / W
-    qs = (w[..., None] * q[None]).sum(1) / W
-    ph, qh = p[None] - ps[:, None], q[None] - qs[:, None]
-    dot = (w * (ph * qh).sum(-1)).sum(1)
-    crs = (w * (ph[..., 0] * qh[..., 1] - ph[..., 1] * qh[..., 0])).sum(1)
+    """Rigid MLS at the points V (G x 2): p body control points, q garment ones, k weights. Speed (2026-11-30): every
+    weighted sum is one product w @ A (G x N times N x 7), using sum w (p - p*).(q - q*) = sum w p.q - W p*.q* and the
+    same for the cross product; same values as the per-pair form within ~1e-11 px (float32 maps identical)."""
+    d2 = (V[:, 0, None] - p[None, :, 0]) ** 2 + (V[:, 1, None] - p[None, :, 1]) ** 2
+    d2 = np.maximum(d2, 1e-6)
+    w = k[None, :] / (d2 if alpha == 1.0 else d2 ** alpha)
+    A = np.column_stack([np.ones(len(p)), p, q, (p * q).sum(1), p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]])
+    S = w @ A
+    W = S[:, 0]
+    ps, qs = S[:, 1:3] / W[:, None], S[:, 3:5] / W[:, None]
+    dot = S[:, 5] - W * (ps * qs).sum(1)
+    crs = S[:, 6] - W * (ps[:, 0] * qs[:, 1] - ps[:, 1] * qs[:, 0])
     th = np.arctan2(crs, dot)
     c, s_ = np.cos(th), np.sin(th)
     vx, vy = V[:, 0] - ps[:, 0], V[:, 1] - ps[:, 1]
@@ -1831,35 +1846,40 @@ def tube_sleeves(img, glm, blm, mask, pairs, s, mx, my, arms=None, sections=TUBE
         tmy = np.full((H, W), -1.0, np.float32)
         if P_g0 is not None:
             tmx0, tmy0 = tmx.copy(), tmy.copy()
-        dom = np.zeros((H, W), bool)
-        for i in range(len(tt) - 1):
-            for j in range(len(uu) - 1):
-                quad = ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))
-                for tri in ((quad[0], quad[1], quad[2]), (quad[0], quad[2], quad[3])):
-                    src = np.float32([P_out[a_] for a_ in tri])
-                    dst = np.float32([P_g[a_] for a_ in tri])
-                    x0, y0 = np.floor(src.min(0)).astype(int)
-                    x1, y1 = np.ceil(src.max(0)).astype(int)
-                    x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, W - 1), min(y1, H - 1)
-                    if x1 < x0 or y1 < y0:
-                        continue
-                    m = np.zeros((y1 - y0 + 1, x1 - x0 + 1), np.uint8)
-                    cv2.fillConvexPoly(m, np.round((src - [x0, y0]) * 16).astype(np.int32), 1, cv2.LINE_8, 4)
-                    if not m.any():
-                        continue
-                    try:
-                        M = cv2.getAffineTransform(src, dst)
-                    except cv2.error:
-                        continue
-                    ys, xs = np.nonzero(m)
-                    Xs, Ys = xs + x0, ys + y0
-                    tmx[Ys, Xs] = M[0, 0] * Xs + M[0, 1] * Ys + M[0, 2]
-                    tmy[Ys, Xs] = M[1, 0] * Xs + M[1, 1] * Ys + M[1, 2]
-                    dom[Ys, Xs] = True
-                    if P_g0 is not None:
-                        M0 = cv2.getAffineTransform(src, np.float32([P_g0[a_] for a_ in tri]))
-                        tmx0[Ys, Xs] = M0[0, 0] * Xs + M0[0, 1] * Ys + M0[0, 2]
-                        tmy0[Ys, Xs] = M0[1, 0] * Xs + M0[1, 1] * Ys + M0[1, 2]
+        # the strip mesh, each triangle mapped affinely back to the garment. Speed (2026-11-30): the triangles are
+        # drawn in order into one label image (a later triangle wins, as before) and the maps are filled once from
+        # the per-triangle matrices (the same cv2.getAffineTransform values); same output as the per-triangle loop.
+        I_, J_ = np.meshgrid(np.arange(len(tt) - 1), np.arange(len(uu) - 1), indexing="ij")
+        I_, J_ = I_.ravel(), J_.ravel()
+        tri_i = np.stack([np.stack([I_, I_ + 1, I_ + 1], 1), np.stack([I_, I_ + 1, I_], 1)], 1).reshape(-1, 3)
+        tri_j = np.stack([np.stack([J_, J_, J_ + 1], 1), np.stack([J_, J_ + 1, J_ + 1], 1)], 1).reshape(-1, 3)
+        SRC, DST = P_out[tri_i, tri_j], P_g[tri_i, tri_j]
+        DST0 = P_g0[tri_i, tri_j] if P_g0 is not None else None
+        lo, hi = np.floor(SRC.min(1)).astype(int), np.ceil(SRC.max(1)).astype(int)
+        inside = (np.minimum(hi[:, 0], W - 1) >= np.maximum(lo[:, 0], 0)) & \
+            (np.minimum(hi[:, 1], H - 1) >= np.maximum(lo[:, 1], 0))
+        pts = np.round(SRC.astype(np.float64) * 16).astype(np.int32)
+        label = np.full((H, W), -1, np.int32)
+        Ms = np.zeros((len(SRC), 2, 3))
+        M0s = np.zeros((len(SRC), 2, 3)) if P_g0 is not None else None
+        for t_ in np.nonzero(inside)[0]:
+            try:
+                Ms[t_] = cv2.getAffineTransform(SRC[t_], DST[t_])
+            except cv2.error:
+                continue  # a degenerate triangle draws nothing
+            if P_g0 is not None:
+                M0s[t_] = cv2.getAffineTransform(SRC[t_], DST0[t_])
+            cv2.fillConvexPoly(label, pts[t_], int(t_), cv2.LINE_8, 4)
+        dom = label >= 0
+        Ys, Xs = np.nonzero(dom)
+        lab = label[Ys, Xs]
+        M = Ms[lab]
+        tmx[Ys, Xs] = M[:, 0, 0] * Xs + M[:, 0, 1] * Ys + M[:, 0, 2]
+        tmy[Ys, Xs] = M[:, 1, 0] * Xs + M[:, 1, 1] * Ys + M[:, 1, 2]
+        if P_g0 is not None:
+            M0 = M0s[lab]
+            tmx0[Ys, Xs] = M0[:, 0, 0] * Xs + M0[:, 0, 1] * Ys + M0[:, 0, 2]
+            tmy0[Ys, Xs] = M0[:, 1, 0] * Xs + M0[:, 1, 1] * Ys + M0[:, 1, 2]
         if P_g0 is not None:  # edge guard: a px the chord mapping covers better keeps the chord source (the pull
             a_h = cv2.remap(alpha, tmx, tmy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
             a_c = cv2.remap(alpha, tmx0, tmy0, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
@@ -2173,7 +2193,7 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
                  tube_arm="r11", hem_c_pair=False, armpit_mode="off", cuff_mode="chord", tube_fringe="keep",
                  keep_scale="shoulder", tube_clip="armhole", keep_neck=False, sized_scale=None,
                  sized_seam_inset=SHOULDER_SEAM_INSET, sized_sleeve_ratio=SLEEVE_MAX_ARM_RATIO,
-                 sized_shoulder_rest=True, sized_sleeve="r30"):
+                 sized_shoulder_rest=True, sized_sleeve="r30", last_guard="full"):
     """(BGRA layer HxW, info {engine, pairs, rejected, s, neck_opening?, sleeve_hems, runtime, map?}).
     keep_scale (keep_shape only, docs/09 #112): "shoulder" = the scale before #112 | "fit" = keep_shape_scale.
     keep_neck (keep_shape only, docs/09 #121; render_tryon always passes True, the default here is the old output
@@ -2208,6 +2228,8 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
         raise ValueError(f"unknown tube fringe: {tube_fringe!r}")
     if sized_sleeve not in SIZED_SLEEVES:
         raise ValueError(f"unknown sized sleeve: {sized_sleeve!r}")
+    if last_guard not in LAST_GUARDS:
+        raise ValueError(f"unknown last guard: {last_guard!r}")
     if fit_mode == "keep_shape":  # armpit modes: adapt only (rounds 13c / 14 benchmark), a no-op in keep_shape
         armpit_mode = "off"
     if fit_mode == "keep_shape":  # hem smoothing / garment hem / hem_c pair: adapt only (rounds 12, 12b)
@@ -2217,6 +2239,9 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
         sleeve_mode = "mls"
     if fit_mode == "keep_shape":  # shoulder line: adapt only (round 9 benchmark), a no-op in keep_shape
         shoulder_variant = "off"
+    if sized_scale is not None and sized_sleeve == "arm":  # round 33: the sleeve along the arm (SIZED_ARM_TUBE)
+        sleeve_mode, tube_arm, cuff_mode, tube_fringe, tube_clip = (SIZED_ARM_TUBE[k] for k in (
+            "sleeve_mode", "tube_arm", "cuff_mode", "tube_fringe", "tube_clip"))
     if neckline_variant in ("clear_skin", "hole_skin") and source != "avatar":  # docs/02 rule 12, docs/09 #89
         neckline_variant = neckline_variant.replace("_skin", "")
     sized = sized_scale is not None  # round 28 benchmark (control_points docstring); render_tryon never passes it
@@ -2271,7 +2296,7 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
         sized_rep.update(shoulder_rest(pairs, glm, body_lm, mask, img[:, :, 3], s, int(neck_dy or 0)))
     if sized:
         moved, dx = sized_floor(pairs, mask, body_lm)
-        if sized_sleeve == "adapt":  # round 31: the adapt sleeve rule from the final shoulder targets
+        if sized_sleeve in ("adapt", "arm"):  # round 31: the adapt sleeve rule from the final shoulder targets
             sl_rep = {}
             rejected += sized_adapt_sleeves(pairs, glm, body_lm, mask, s, sleeve_variant, sized_sleeve_ratio, sl_rep,
                                             armpit=SIZED_SLEEVE_ARMPIT)
@@ -2291,6 +2316,7 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
             sfm_report = {}
             _add_side_floor_mask_pairs(pairs, body_lm, mask, img, mx, my, rejected, sfm_report)
         mx0, my0 = mx, my
+        guard_pairs = ref_pairs if set(ref_pairs) != before else None  # the landmark floor layer's MLS map (speed)
         if set(pairs) != before:  # only when the floor added a pair: otherwise the first solve stands as it is
             mx, my = _inverse_maps(pairs, s, H, W)
         if side_floor_mode == "mask" and set(pairs) != set(ref_pairs):  # round 12b: no new holes vs the landmark floor
@@ -2497,7 +2523,25 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
         crumbs = np.isin(lab, [i for i in range(1, n_c) if st[i, cv2.CC_STAT_AREA] <= ARMPIT_CRUMB]) & (win > 0.01)
         layer[crumbs] = 0  # detached garment crumbs inside the window (no ragged fragments)
         ap_report["crumb_px"] = int(crumbs.sum())
-    if sfm_report is not None:  # round 12b: the last guard, no figure px the landmark floor layer covers is lost
+    if sfm_report is not None and last_guard in ("fast", "both"):  # speed (2026-11-30): the landmark floor MLS
+        gmx, gmy = _inverse_maps(guard_pairs, s, H, W) if guard_pairs is not None else (mx0, my0)  # layer only
+        fr = cv2.remap(f, gmx, gmy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        fa = fr[:, :, 3:4] / 255.0
+        fr[:, :, :3] = np.where(fa > 0, fr[:, :, :3] / np.maximum(fa, 1e-6), 0)
+        fast_ref = prod.remove_halo(np.clip(np.rint(fr), 0, 255).astype(np.uint8), outer_only=True)
+        lost_f = mask & (fast_ref[:, :, 3] >= 128) & (layer[:, :, 3] < 128)
+        for side in ("left", "right"):
+            z = (tube or {}).get(side, {}).get("beyond_cuff_zone")
+            if z is not None:
+                lost_f &= ~z
+        fast_layer = layer.copy()
+        fast_layer[lost_f] = fast_ref[lost_f]
+        sfm_report["fast_patched_px"] = int(lost_f.sum())
+        if last_guard == "fast":
+            layer = fast_layer
+            sfm_report["patched_px"] = sfm_report["fast_patched_px"]
+    if sfm_report is not None and last_guard in ("full", "both"):  # round 12b: the last guard, no figure px the
+        # landmark floor layer covers is lost
         ref, _ = tshirt_layer(garment_img, glm, body_lm, mask, fit_mode, H, W, hem_rule, sleeve_variant=sleeve_variant,
                               side_floor=side_floor, neckline_variant=neckline_variant, source=source, base=base,
                               neck_clip=neck_clip, neck_hole_polygon=neck_hole_polygon,
@@ -2513,6 +2557,10 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
                 lost &= ~z
         layer[lost] = ref[lost]
         sfm_report["patched_px"] = int(lost.sum())
+        if last_guard == "both":  # benchmark: the fast guard against this one
+            sfm_report["fast_vs_full_diff_px"] = int(np.any(fast_layer != layer, axis=-1).sum())
+            sfm_report["fast_missed_px"] = int((lost & ~lost_f).sum())
+            sfm_report["fast_extra_px"] = int((lost_f & ~lost).sum())
     if neck_dy is not None:
         info["keep_neck_dy"] = neck_dy
     if sized_info is not None:

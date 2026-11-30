@@ -2169,3 +2169,76 @@ XL, av5 XL); the shoulders are not widened with the torso (adapt seam), so on x1
 wider than its own armhole.
 Outputs (gitignored): `tools/warp-benchmark/out/sized32_planB_median/` (compare_sized_planB.png,
 planB_sleeve_check.png, table_planB.md, results_planB.json).
+
+### Sized render, round 33: sleeve along the arm (2026-11-30, benchmark, NOT production; docs/09 #131)
+Owner 2026-11-30: the sized C path is chosen over plan B; the sleeves must change (puff / bell at the sleeve end);
+option 3 (redraw the sleeve along the arm, cuff perpendicular to the arm) with the REAL sleeve length.
+Cause of the puff: on the sized (keep_shape) path the sleeve is warped by the single MLS field (`sleeve_mode="mls"`),
+which only moves points: between the shoulder and the cuff targets the field bulges the sleeve.
+- `mls.tshirt_layer(sized_sleeve="arm")` (default "r30", pixel-identical; render_tryon never passes it; without
+  `sized_scale` it is ignored): the round 31 pairs (`sized_adapt_sleeves`: armpit on the body armpit row, cuffs on
+  the arm centre line, real length x s from the final shoulder target, width min(real x s, arm x 1.35)), then the
+  sleeve is redrawn by `tube_sleeves` with the production adapt tube config (`mls.SIZED_ARM_TUBE`: tube,
+  tube_arm finished, cuff hem, fringe drop, clip arm; docs/09 #105, #106, #113). No new geometry code: the tube is
+  a strip along the body sleeve axis (armhole -> cuff), cuff segment perpendicular to it.
+- Tests: `SizedScaleTests.test_sized_sleeve_arm_redraws_the_sleeve_along_the_arm` (same pairs as round 31, tube on
+  both sides, drawn cuff = tube cuff, perpendicular to the axis within 2 %, cuff middle at real length x s along the
+  arm, rtol 5 %), `test_sized_sleeve_arm_needs_sized_scale`.
+Runner `run_sized.py ARM=1` (run `sized33_arm_<PPC>_<VARIANT>`): columns current adapt | round 31 S M XL | round 33
+S M XL; crops round 31 | round 33. Gate "new holes vs r31": figure px covered by round 31 and not by round 33,
+excluding the hands overlay and the arm past the round 33 cuff line (arm side of `torso_side_edges` from the armpit
+row, armpit x above; the arm below a sleeve is never a hole, as round 14).
+Data #110 S / #111 M / #112 XL, 6 avatars, PPC=median, variant C.
+
+| column | arm band skin | cuff wave | shoulder top skin | gap | excess | max fold | runtime s | new holes vs r31 |
+|---|---|---|---|---|---|---|---|---|
+| round 31 C S / M / XL | 1953 / 1383 / 710 | 74 / 71 / 62 | 5120 / 5406 / 6111 | 28667 / 22420 / 17584 | 5999 / 8557 / 15504 | 0.0057 / 0.0068 / 0.0084 | 0.45-0.49 | - |
+| round 33 S / M / XL | 371 / 262 / 186 | 57 / 51 / 58 | 5064 / 5386 / 6108 | 27480 / 21732 / 17431 | 3942 / 5645 / 10739 | 0.0083 / 0.0091 / 0.0098 | 0.92-0.94 | 149 / 115 / 47 |
+
+Arm band skin -81 / -81 / -74 %, excess -34 / -34 / -31 %, gap -4 / -3 / -1 %. Per avatar (S, L + R): av1 286 -> 46,
+av2 338 -> 35, av3 320 -> 71, av4 167 -> 44, av5 168 -> 104, av6 674 -> 71 (av6 cuff wave 32 -> 9). Worse: av5 XL
+30 -> 37, cuff wave +1..+5 on av1 / av3; fold up to 0.0098 (< 1 %); runtime x2 (0.45 -> 0.93 s, the tube).
+Gate: 0-2 px on av1-av5; av6 147 / 115 / 42 px = a 1-3 px column on the arm/torso boundary itself (x 186-188 and
+416-419, rows 371-391, below the cuff line), arm skin against the torso fabric, not visible at 6x; round 31 covered
+it with the bulging sleeve. Cause: the tube clears the MLS sleeve px below its cuff outward of the body armhole line,
+and on av6 that line runs 1-3 px inside the torso edge there. **Owner 2026-11-30: accepted** (docs/09 #131; no change
+in `tube_sleeves`). Speed after docs/09 #132: 0.62-0.65 s per sized render.
+Other open: tiny light specks at the inner cuff corner (av5 crop), the cuff end of av3.
+Outputs (gitignored): `tools/warp-benchmark/out/sized33_arm_median_C/` (sheet_sized.png, crop_sleeves_av4.png,
+crop_sleeves_av5.png, table_sized.md, results_sized.json).
+
+### Speed, 2026-11-30 (production, pixel-identical; docs/09 #132)
+Team lead: renders are slow. Measured on the production path (render_tryon with the worker flags, 6 avatars x
+T-shirts 28 / 43 / 40 adapt, 45 keep_shape, pants 18 / 49, outfit 28 + 18, round 33 sized #111 = 48 cases):
+`tools/tryon_check/speed_check.py` (MODE=save | compare: final images bit-equal, median of 3 renders, the memo
+cleared before each timed render).
+- `mls_rigid_inverse`: every weighted sum as one product w @ A (identities sum w (p - p*).(q - q*) = sum w p.q -
+  W p*.q*, same for the cross product): 7-8x faster per solve, values within ~1e-11 px.
+- `tube_sleeves`: the strip triangles are drawn in order into one int32 label image and the maps filled once from
+  the per-triangle `cv2.getAffineTransform` matrices (was ~1600 Python iterations per sleeve).
+- `warp.memo`: `find_arms` and `mls.torso_side_edges` computed once per mask content + arguments (deep copies out).
+- Body uploads reuse one `u2net_human_seg` session per process (`apps.avatars.prep.body_session`; before, every
+  upload loaded the model: 0.3-0.9 s each).
+| case (mean of 6 avatars) | before s | after s |
+|---|---|---|
+| T-shirt adapt | 2.45 | 1.29 |
+| T-shirt + pants | 2.72 | 1.56 |
+| T-shirt keep_shape | 0.31 | 0.25 |
+| sized round 33 | 0.90 | 0.65 |
+| pants | 0.42 | 0.42 |
+Total 72.68 -> 42.9 s, 0 / 48 cases with a pixel diff.
+Round 12b last guard (the whole T-shirt layer rendered a second time with the landmark floor): ~0.53 s of the 1.29 s.
+`tshirt_layer(last_guard="full" | "fast" | "both" | "off")`, default "full" (= before; render_tryon never passes
+it). Measured on 48 adapt MLS renders: "full" patches 65 layer px in 19 renders (1-14 px each, the arm/torso crease
+below the armpit, a cuff corner, 3 single px near the collar); "off" = 1.288 -> 0.758 s median, the final images
+differ in those 19 renders by 25-422 px (2420 total, the finish pass spreads the 65 px); "fast" (the landmark floor
+MLS map remapped alone) is NOT usable: it patches 1227-6775 px the full guard never patches (arm below the cuff,
+neck opening). Sheet `tools/tryon_check/out/speed/guard_off.png` (5x: full | off | off + the lost px in red).
+**Owner 2026-11-30 (docs/09 #133): off in production.** After: T-shirt adapt 0.77 s, T-shirt + pants 1.01 s,
+keep_shape 0.23 s, sized round 33 0.62 s, pants 0.40 s (total 72.68 -> 29.89 s; the 15 / 48 cases that differ are
+exactly the guard renders). `speed_check.py` baseline saved again after this change.
+Worker: `--concurrency=$CELERY_CONCURRENCY` (default 4, was the CPU count 10) and `REMBG_PRELOAD=1` (each worker
+process loads the garment and body rembg models at start: a cold process paid 1.1-1.4 s on its first upload). Worker
+memory idle 0.44 GB -> 1.52 GB (4 processes with both models). rembg inference itself is unchanged (isnet-general-use
+2.4-3.3 s per garment; u2netp 0.5 s, silueta ~0.9 s: quality not compared yet). Frontend polls every 0.5 s for
+15 s, then 2 s (was 2 s).

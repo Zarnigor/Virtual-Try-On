@@ -58,11 +58,22 @@ def _axis_x(mask: np.ndarray) -> float:
     return (np.nonzero(head)[1].mean() + np.nonzero(feet)[1].mean()) / 2
 
 
+BODY_REMBG_MODEL = "u2net_human_seg"
+_BODY_SESSION = []  # one per process (speed, 2026-11-30: before, every body upload loaded the model again)
+
+
+def body_session():
+    from rembg import new_session
+    if not _BODY_SESSION:
+        _BODY_SESSION.append(new_session(BODY_REMBG_MODEL))
+    return _BODY_SESSION[0]
+
+
 def normalize(src: Image.Image, session=None) -> Normalized:
-    from rembg import new_session, remove
+    from rembg import remove
 
     src = ImageOps.exif_transpose(src).convert("RGB")
-    session = session or new_session("u2net_human_seg")
+    session = session or body_session()
     alpha = np.array(remove(src, only_mask=True, session=session).convert("L"))
     keep = _largest_component(alpha)
     alpha = np.where(keep, alpha, 0).astype(np.uint8)  # soft edges kept, other blobs (shadows, noise) dropped

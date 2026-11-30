@@ -13,8 +13,30 @@ Design rules (fixes of the day-1 version, see docs/06):
   copied back from the base image after compositing.
 - Warnings report DISTORTION (horizontal scale / vertical scale of one segment), not plain width change.
 """
+import copy
+import hashlib
+import json
+from collections import OrderedDict
+
 import numpy as np
 import cv2
+
+_MEMO = OrderedDict()  # speed (2026-11-30): pure figure-mask analyses repeated within one render
+_MEMO_SIZE = 64
+
+
+def memo(name, mask, extra, compute):
+    """compute() once per (name, mask content, extra); every caller gets its own deep copy (no shared state)."""
+    m = np.ascontiguousarray(mask)
+    key = (name, m.shape, m.dtype.str, hashlib.blake2b(m.tobytes(), digest_size=16).digest(),
+           json.dumps(extra, sort_keys=True, default=str))
+    if key not in _MEMO:
+        _MEMO[key] = compute()
+        if len(_MEMO) > _MEMO_SIZE:
+            _MEMO.popitem(last=False)
+    else:
+        _MEMO.move_to_end(key)
+    return copy.deepcopy(_MEMO[key])
 
 DISTORT_LIMIT = 1.4  # h/v scale ratio of one segment beyond which prints look squashed or stretched
 SLEEVE_MAX_ARM = 0.5  # short sleeves end at most half way down the arm (shoulder -> fingertips)
@@ -197,6 +219,11 @@ def outer_edge_line(mask: np.ndarray, side: str, y0: float, y1: float):
 
 
 def find_arms(mask: np.ndarray, lm: dict) -> dict:
+    """_find_arms, memoised per mask content + landmarks (speed, 2026-11-30; same result)."""
+    return memo("find_arms", mask, lm, lambda: _find_arms(mask, lm))
+
+
+def _find_arms(mask: np.ndarray, lm: dict) -> dict:
     """Per side: {"rows": [(y, l, r)], "slope": dx/dy of the arm axis, "end_y"} or None if not separated.
 
     Below the armpit an arm is the outermost run on its side of the body axis that does not contain the axis,
@@ -2119,6 +2146,7 @@ def _mls_adapt_kwargs(cfg: dict) -> dict:
     kw = {}
     if cfg["side_floor"] == "mask":
         kw.update(side_floor=True, side_floor_mode="mask")
+        kw["last_guard"] = "off"  # docs/09 #133: the round 12b last guard (a second full layer render) is skipped
     if cfg["tube"]:
         kw.update(sleeve_mode="tube", tube_arm="finished")
     if cfg["armpit"] == "r14":
@@ -2395,6 +2423,8 @@ def render_tryon(base: np.ndarray, body_lm: dict, garments: list, H: int = 1200,
             cfg.update(sleeve=mls_sleeve, tube=bool(mls_tube), side_floor=mls_side_floor, hem=mls_hem,
                        armpit=mls_armpit if mls_tube and mls_side_floor == "mask" else "off",
                        cuff=mls_cuff if mls_tube else "chord", fringe=mls_fringe if mls_tube else "keep")
+            if mls_side_floor == "mask":  # docs/09 #133
+                cfg["last_guard"] = "off"
             adapt_kw = _mls_adapt_kwargs(cfg)
             if cfg["tube"] and mls_tube_clip != "armhole":  # docs/09 #113
                 adapt_kw["tube_clip"] = mls_tube_clip

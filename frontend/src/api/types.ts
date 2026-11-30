@@ -388,6 +388,8 @@ export interface TshirtConfig {
   keep_neck_dy?: number
   /** Tube sleeves (docs/09 #113): present ("arm") when the tube was clipped on the arm/torso boundary. */
   tube_clip?: 'arm'
+  /** docs/09 #133: "off" = the side floor's last guard is skipped (adapt T-shirts with side_floor "mask"). */
+  last_guard?: 'off'
   /** MLS sleeve variant; null for keep_shape. */
   sleeve?: 'r7' | 'A' | 'B' | 'C' | null
   /** Tube sleeves; false after a tube_fallback. */

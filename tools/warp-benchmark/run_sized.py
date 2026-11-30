@@ -1,7 +1,8 @@
 """Sized T-shirt render (benchmark, NOT production): the garment drawn at its real size (cm) on the body.
 Round 28: sized_scale; round 29: armpit / median ppc, seam floor, fitted cuffs, collar cap; round 30: shoulders rest
 on the body (seam y floor + slope pair), sleeve cap SLEEVE_RATIO; round 31: sized_sleeve="adapt" (the production adapt
-sleeve rule from the final shoulder targets, armpit on the body's armpit row) (docs/06).
+sleeve rule from the final shoulder targets, armpit on the body's armpit row); round 33 (ARM=1): columns round 31 |
+round 33 (sized_sleeve="arm", the sleeve redrawn along the arm by the tube) per size, gate "new holes vs r31" (docs/06).
 
     docker compose cp tools/warp-benchmark/. backend:/tmp/warp-benchmark
     docker compose exec -T -e GARMENTS=110,111,112 [-e PPC=median] [-e INSET=0] [-e SLEEVE_RATIO=1.35] \
@@ -76,7 +77,9 @@ if VARIANT not in pm.SLEEVE_VARIANTS:
     raise SystemExit(f"SLEEVE_VARIANT must be one of {pm.SLEEVE_VARIANTS}")
 CROP_AVATARS = [int(v) for v in os.environ.get("CROP_AVATARS", "4,5").split(",") if v]
 PLAN_B = os.environ.get("PLAN_B", "0") == "1"
-RUN = f"sized32_planB_{PPC}" if PLAN_B else f"sized31_{PPC}_ratio{RATIO:g}_{VARIANT}"
+ARM = os.environ.get("ARM", "0") == "1"  # round 33: columns round 31 | round 33 (sized_sleeve="arm") per size
+RUN = f"sized32_planB_{PPC}" if PLAN_B else (f"sized33_arm_{PPC}_{VARIANT}" if ARM else
+                                             f"sized31_{PPC}_ratio{RATIO:g}_{VARIANT}")
 OUT = f"/tmp/warp_benchmark/{RUN}"
 os.makedirs(OUT, exist_ok=True)
 flags = render_flags("avatar")
@@ -198,6 +201,29 @@ def sleeve_metrics(layer, mask, lm, P, body_ppc):
     return out
 
 
+def past_cuff(info, lm, mask):
+    """Round 33 gate: px on the arm side of the torso edge (mls.torso_side_edges from the body armpit row down, the
+    armpit x above it) and past the drawn cuff line (info["sleeve_hems"], away from the shoulder): the arm below a
+    sleeve, never a hole (as round 14)."""
+    yy, xx = np.mgrid[0:H, 0:W]
+    out = np.zeros((H, W), bool)
+    y0 = int(f(lm["armpit"]["y"]))
+    te = pm.torso_side_edges(mask, lm, list(range(y0, H)), pm.prod._crotch_x(lm))
+    for i, (side, (a, b, sh)) in enumerate((sd, (info.get("sleeve_hems") or {})[sd]) for sd in ("left", "right")
+                                           if sd in (info.get("sleeve_hems") or {})):
+        a, b, sh = (np.asarray(v, float) for v in (a, b, sh))
+        n = np.array([-(b - a)[1], (b - a)[0]])
+        if (sh - a) @ n > 0:
+            n = -n
+        edge = np.full(H, f(lm["armpit"][f"{side}_x"]), np.float32)
+        for y, e, _ in te[side]:
+            edge[y] = e if e is not None else pm.prod.body_span(lm, y)[0 if side == "left" else 1]
+        e2 = edge[:, None]
+        outward = xx < e2 if side == "left" else xx > e2
+        out |= outward & (((xx - a[0]) * n[0] + (yy - a[1]) * n[1]) > 0)
+    return out
+
+
 def both(m, key):
     return [None if m.get(sd) is None else m[sd][key] for sd in ("left", "right")]
 
@@ -211,7 +237,9 @@ print(RUN)
 for g in garments:
     print(f"garment {g.pk} {g.name or ''} {g.sizes}: ppc {garment_ppc(engine_landmarks('tshirt', g.landmarks), g.sizes)}")
 cols = [("r30", g, None) for g in garments] + [("r31", g, VARIANT) for g in garments]
-if VARIANT != "C":  # the extra column: the largest size, round 31 with variant C
+if ARM:  # round 33: round 31 | round 33 per size, same sleeve variant
+    cols = [("r31", g, VARIANT) for g in garments] + [("r33", g, VARIANT) for g in garments]
+elif VARIANT != "C":  # the extra column: the largest size, round 31 with variant C
     cols.append(("r31", garments[-1], "C"))
 
 # ---------- Plan B (PLAN_B=1, round 32; runner only, no engine change) ----------
@@ -496,7 +524,7 @@ def run_plan_b():
 
 
 def run_sized():
-    results, sheet_rows, cells_img = [], [], {}
+    results, sheet_rows, cells_img, layers = [], [], {}, {}
     for av in avatars:
         lm = av.landmarks
         base = cv2.imread(av.image.path, cv2.IMREAD_UNCHANGED)
@@ -508,13 +536,14 @@ def run_sized():
         row = [label(img.copy(), [f"av{av.pk} {av.sex} {av.build}", "current adapt"])]
         for rnd, g, variant in cols:
             name, var, v = g.name or f"#{g.pk}", variant or flags.get("mls_sleeve"), verdict(g, av)
-            tag = "round 30" if rnd == "r30" else f"round 31 {var}"
+            tag = {"r30": "round 30", "r31": f"round 31 {var}", "r33": f"round 33 arm {var}"}[rnd]
             gi = cv2.imread(g.image.path, cv2.IMREAD_UNCHANGED)
             glm = engine_landmarks("tshirt", g.landmarks)
             ppc = garment_ppc(glm, g.sizes)
             s = body_ppc / ppc[PPC]
             t0 = time.perf_counter()
-            img, warns, dbg = render_sized(base, lm, gi, glm, s, "r30" if rnd == "r30" else "adapt", variant)
+            img, warns, dbg = render_sized(base, lm, gi, glm, s, {"r30": "r30", "r31": "adapt", "r33": "arm"}[rnd],
+                                           variant)
             rt = time.perf_counter() - t0
             info = dbg.get("mls") or {}
             sz = info.get("sized")
@@ -536,6 +565,16 @@ def run_sized():
                            shoulder_top_skin=shoulder_top(layer, mask, lm),
                            fold=round(bm.metrics(layer, info, lm)["fold"], 5), gap_px=gap, excess_px=exc,
                            rejected=info.get("rejected", []))
+                tube = info.get("tube") or {}
+                rec["tube"] = {sd: {k: v for k, v in (tube.get(sd) or {}).items() if k in ("skipped", "cuff_cut_px",
+                               "filled_px")} for sd in ("left", "right")} if tube else None
+                layers[(av.pk, g.pk, rnd)] = (layer, dbg.get("arm_mask"))
+                if rnd == "r33" and (av.pk, g.pk, "r31") in layers:  # gate: figure px round 31 covers, round 33 not,
+                    ref, arms = layers[(av.pk, g.pk, "r31")]  # arm skin past the round 33 cuff line excluded
+                    lost = mask & (ref[:, :, 3] >= 128) & (layer[:, :, 3] < 128) & ~past_cuff(info, lm, mask)
+                    if arms is not None:
+                        lost &= ~arms
+                    rec["new_holes_vs_r31"] = int(lost.sum())
             results.append(rec)
             cells_img[(av.pk, g.pk, rnd, var)] = img
             sk = rec.get("arm_band_skin") or ["-", "-"]
@@ -559,8 +598,10 @@ def run_sized():
         rows = []
         for g in garments:
             pair = []
-            for key, tag in (((av.pk, g.pk, "r30", prod_var), "round 30"), ((av.pk, g.pk, "r31", VARIANT),
-                                                                             f"round 31 {VARIANT}")):
+            pairs_ = (((av.pk, g.pk, "r31", VARIANT), f"round 31 {VARIANT}"),
+                      ((av.pk, g.pk, "r33", VARIANT), f"round 33 arm {VARIANT}")) if ARM else \
+                (((av.pk, g.pk, "r30", prod_var), "round 30"), ((av.pk, g.pk, "r31", VARIANT), f"round 31 {VARIANT}"))
+            for key, tag in pairs_:
                 crop = cells_img[key][max(ny - 20, 0):min(ay + 110, H), 60:540]
                 pair.append(label(cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST),
                                   [f"{tag}: {g.name or f'#{g.pk}'}"], 0.9))
@@ -579,7 +620,8 @@ def run_sized():
                      f"{r['arm_band_skin'][0]} / {r['arm_band_skin'][1]} | {r['cuff_wave'][0]} / {r['cuff_wave'][1]} | "
                      f"{r['sleeve_cm'][0]} / {r['sleeve_cm'][1]} ({r['chart_sleeve_cm'] or '-'}) | "
                      f"{r['cuff_arm_ratio'][0]} / {r['cuff_arm_ratio'][1]} | {r['shoulder_top_skin']} | {r['gap_px']} | "
-                     f"{r['excess_px']} | {r['fold']} | {r['runtime_s']} |")
+                     f"{r['excess_px']} | {r['fold']} | {r['runtime_s']} |"
+                     + (f" new holes vs r31: {r['new_holes_vs_r31']} |" if "new_holes_vs_r31" in r else ""))
 
 
     def tot(rs, key):
@@ -597,7 +639,9 @@ def run_sized():
             lines.append(f"| {rnd} {var} {g.name or g.pk} | {len(rs)} | {tot(rs, 'arm_band_skin')} | {tot(rs, 'cuff_wave')} | "
                          f"{sum(r['shoulder_top_skin'] for r in rs)} | {sum(r['gap_px'] for r in rs)} | "
                          f"{sum(r['excess_px'] for r in rs)} | {max(r['fold'] for r in rs)} | "
-                         f"{round(sum(r['runtime_s'] for r in rs) / len(rs), 2)} |")
+                         f"{round(sum(r['runtime_s'] for r in rs) / len(rs), 2)} |"
+                         + (f" new holes vs r31: {sum(r.get('new_holes_vs_r31', 0) for r in rs)} |" if rnd == "r33"
+                            else ""))
     with open(f"{OUT}/table_sized.md", "w") as fh:
         fh.write("\n".join(lines) + "\n")
     print("\n".join(lines))

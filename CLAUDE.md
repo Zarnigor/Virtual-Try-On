@@ -116,8 +116,8 @@ for about 10 garments in case the network/API is slow.
 - Commands (fill in after scaffolding, keep README in sync): run, test, lint, seed avatars, migrate.
 
 ## Status and next step (READ THIS FIRST in a new session; keep it updated at the end of every step)
-**Latest handoff: `HANDOFF.md` (repo root, 2026-11-26; the only handoff file, the old NEXT_STEPS.md and
-docs/11-session-handoff.md were removed): state, next step, open work. Read it first. History: docs/06, docs/09 (last #130).**
+**Latest handoff: `HANDOFF.md` (repo root, 2026-11-30; the only handoff file, the old NEXT_STEPS.md and
+docs/11-session-handoff.md were removed): state, next step, open work. Read it first. History: docs/06, docs/09 (last #133).**
 Last updated: 2026-11-16. The first task (summary + plan) is done. The owner approved the 10-step plan below.
 Work it top to bottom, one step per turn, and tick the box when a step is done and tested.
 
@@ -289,6 +289,12 @@ Work it top to bottom, one step per turn, and tick the box when a step is done a
       **2026-11-20 keep_shape collar (docs/09 #121, docs/06 "keep_shape decision"):** keep_shape T-shirts move down
       so the collar line sits at neck + 0.25 x (shoulder - neck), shoulders bound to the body's shoulder row
       (`keep_neck_pairs`, no setting). #44 dy 24-34, neck covered 1377-2868 -> 13-293 px. `run_neck27.py`. 418 backend tests.
+      **2026-11-30 (docs/09 #131, round 33, NOT production):** owner chose sized C; sleeves redrawn along the arm
+      (`mls.tshirt_layer(sized_sleeve="arm")` = round 31 pairs + the adapt tube), real sleeve length. Arm skin
+      -74..-81 %; gate open on av6 (1-3 px column at the arm/torso boundary). `run_sized.py ARM=1`.
+      **2026-11-30 speed (docs/09 #132, docs/06 "Speed"):** pixel-identical (48 / 48): T-shirt adapt 2.45 -> 1.29 s;
+      worker concurrency 4 + rembg preload; polling 0.5 s. #133: last guard off in production (T-shirt adapt 0.77 s).
+      Open: rembg model (`tools/rembg_compare/run.py`).
 - [ ] 9. Test suite (list in Conventions), demo mode, README commands verified.
       **2026-11-10:** demo mode done (docs/09 #58, README "Demo mode"; 18 results: 1 T-shirt + 1 pants x 6 avatars).
       README rewritten (run, demo, architecture, known limits). 123 backend tests, tsc, 35 vitest pass.
