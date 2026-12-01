@@ -21,7 +21,7 @@ behind signed URLs (assumption; S3-compatible later).
   Engine mapping (docs/09 #96): `adapt` = full fit (k 1.0); `keep_shape` = MLS per-point fit strength preset A
   (docs/06 "keep_shape decision"). Wired behind `TRYON_WARP` (docs/09 #98): `mls` applies preset A to T-shirts,
   the default `parts` warps keep_shape like adapt. Pants: keep_shape = adapt on both engines.
-  No image update. The original upload is deleted after cleaning. No garment real-size field.
+  No image update. The original upload is deleted after cleaning. Real size = `sizes` (docs/11, docs/09 #125).
 - **Outfit**: owner, body (FK) or avatar (FK), garments (M2M), result_image, realistic_image (nullable), created_at
 - **Report**: garment, reporter, reason; unique (garment, reporter)
 - **Job**: user, kind (body_validation | garment_clean | moderation | realistic), status (queued|running|done|failed), result/error code, ai_called, ai_called_at, ai_outcome (""|responded|invalid|unavailable;
@@ -47,7 +47,7 @@ General rules
 | GET | body/ | | `Body`; 404 `BODY_NOT_FOUND` |
 | POST | body/ | multipart `photo`, `is_adult_confirmed`, `sex` (male\|female, required) | 201 `{body, job_id}`; 400 if sex missing/invalid; 409 `BODY_EXISTS` |
 | PATCH | body/sex/ | `{sex}` | `Body`; only while `sex` is null (older bodies); 400 `BAD_SEX`; 409 `SEX_ALREADY_SET`; 404 `BODY_NOT_FOUND` |
-| DELETE | body/ | | 204 (should cascade to its outfits: **not yet**, outfits are kept today, fix in step 3) |
+| DELETE | body/ | | 204 (cascades to its outfits, `Outfit.body` on_delete CASCADE; docs/02 rule 3) |
 | POST | body/confirm/ | `{landmarks, height_cm, measurements: {chest, waist, hip, shoulder_width?, inseam?, shoulder?}}` (docs/09 #130: `height_cm`, `chest`, `waist`, `hip` required; `shoulder_width` missing = computed from the confirmed landmarks, `apps/sizing/body_sizes.py`, and `shoulder_width_estimated` = true) | `Body` (photo + landmarks locked); 409 `BODY_CONFIRMED`; 400 `MEASUREMENTS_INVALID` `{code, detail, field}` (docs/11 ranges, or a missing required size: detail "{name}: kiriting.", nothing locked) |
 | PATCH | body/measurements/ | `{height_cm?, measurements?}` (**merge**, docs/09 #127: sent keys replace the stored values, keys not sent stay unchanged; `null` is rejected, there is no key removal) | `Body`; 403 `MEASUREMENTS_LOCKED` + `unlock_at`; 400 `MEASUREMENTS_INVALID` `{code, detail, field}` (out of range or `null`; the lock does not start). The yearly lock starts only when at least one value actually changes (an identical PATCH does not lock). Estimated shoulder width (docs/09 #130): while `shoulder_width_estimated` is true, a PATCH that changes `height_cm` and does not send `shoulder_width` recomputes it from the confirmed landmarks (flag stays true); a sent `shoulder_width` sets the flag to false (sending the estimate itself only clears the flag, no lock); a user-entered value is never recomputed |
 | GET | avatars/ | | `Avatar[]` |

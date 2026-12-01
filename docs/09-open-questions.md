@@ -6,7 +6,8 @@
    body. No size-mismatch display. (Changed 2026-11-11, #93: fit is per garment, `adapt` | `keep_shape`.)
 2. **Realistic result is saved** with the outfit (plain result is kept too; UI shows the realistic one first).
 3. **MVP garments = T-shirt + pants.** Body photo: short-sleeved/sleeveless top and shorts or tight leggings.
-4. **Model path (avatar): measurements are REQUIRED** if the user wants to use an avatar.
+4. **SUPERSEDED 2026-11-23 by #124 (gender only, no measurements on the avatar path).** Former text: Model path
+   (avatar): measurements are REQUIRED if the user wants to use an avatar.
 5. **Body deletion: allowed** (user can delete their body and upload a new one).
 6. **Own-body measurements: editable once per year** (365 days). Photo and landmarks stay immutable.
 7. **Original photos: deleted** after normalization / cleaning (body: right after the validation job, see 25 and 31).

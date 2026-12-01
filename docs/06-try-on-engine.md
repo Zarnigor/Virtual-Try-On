@@ -1,6 +1,6 @@
 # 06. Try-on engine (backend, Python + OpenCV)
 
-This is a proposal; confirm the approach with the owner before building.
+The approach was a day-1 proposal; what is built and in production is described from "Engine as built" on.
 
 **MVP scope: T-shirt (short sleeve) + pants.** The body photo is taken in a short-sleeved or sleeveless top and
 shorts/tight leggings, so no old sleeves or trouser legs show around the new garment.
@@ -10,11 +10,11 @@ wiring" at the end); the `parts` engine warps it like `adapt`. **Decided
 2026-11-11 (docs/09 #96): `keep_shape` = MLS preset A** (see "keep_shape decision" at the end of this file). There
 is no size-mismatch display and no fit label.
 
-Inputs: body (image + landmarks + optional height_cm) or avatar (image + landmarks + required measurements),
+Inputs: body (image + landmarks + height_cm and sizes, required at confirm since docs/09 #130) or avatar (image + landmarks + its own `height_cm` and measurements; the user enters none, docs/09 #124, #129),
 garment (transparent PNG + landmarks by type).
 
 ## Steps
-1. **Target landmarks**: own body = its marked landmarks. Avatar path = nearest avatar's landmarks adjusted to the entered measurements.
+1. **Target landmarks**: own body = its marked landmarks. Avatar path = the chosen avatar's own landmarks (gender only, docs/09 #124; adjusting to measurements is dropped).
 2. **Deformation (mesh / piecewise warp)**: pair garment landmark rows with body landmark rows by identical names
    and interpolate between them. Split the garment into parts, each with its own warp:
    - T-shirt: torso, left sleeve, right sleeve (sleeves are rotated/bent to the arm direction; A-pose arms are not parallel to the body)
@@ -47,8 +47,9 @@ If it fails, stop and discuss the approach before continuing.
 3. Lean more on the realistic AI pass to hide artifacts (cost and variability go up).
 
 ## Avatar path
-- Pick the avatar by sex and the nearest build from the (required) measurements.
-- The garment is warped to the entered measurements; the displayed body is the nearest avatar image.
+**Changed 2026-11-23 (docs/09 #124):** gender only. The frontend picks that sex's `average` avatar; the garment is
+warped to that avatar's own landmarks. `avatars/nearest/` stays in the backend, unused. Former text: pick the avatar
+by sex and the nearest build from the (required) measurements; warp to the entered measurements.
 
 ## Performance
 Result in under about 2 s without AI. AI is only for the optional realistic pass.

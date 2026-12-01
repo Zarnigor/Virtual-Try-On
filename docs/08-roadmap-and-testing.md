@@ -12,7 +12,7 @@ If the result is poor, stop and decide (fallbacks in the same file) before build
 - LandmarkEditor component (React port of the prototype, landmark sets by type).
 - Seed command for 6 avatars (data from the prepared images, no admin UI).
 - Own-body flow: upload, code checks, rembg, landmarks, confirm/lock, delete body, measurements change once per year.
-- Avatar flow: sex + required measurements -> nearest avatar.
+- Avatar flow: gender only -> that sex's average avatar (docs/09 #124; was: sex + required measurements -> nearest avatar).
 - Garment upload with **AI cleaning** (prompts 01 and 04, Nano Banana 2; prompt 04 off for now via `AI_CLEANING_ENABLED`, docs/09 #55): hanger photos allowed, preview Save/Cancel, landmark marking, private visibility.
 - Starter catalog prepared offline.
 - Try-on engine (mesh warp: T-shirt torso + 2 sleeves, pants waist-hip + 2 legs), composite.
