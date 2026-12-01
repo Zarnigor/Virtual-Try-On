@@ -1,7 +1,7 @@
 # Handoff (2026-11-30)
 
 Yangi sessiyani shu fayldan boshlang. Bitta handoff fayl (tarixi git da, raundlar tarixi `docs/06`, qarorlar
-`docs/09`, oxirgisi #133). Ish qoidalari: `CLAUDE.md` "How to work with me" (avval reja, egasining roziligini kutish,
+`docs/09`, oxirgisi #135). Ish qoidalari: `CLAUDE.md` "How to work with me" (avval reja, egasining roziligini kutish,
 bitta qadam, raqamlar, yangi teshik 0, toza rasmlar).
 
 ## 1. Holat
@@ -12,30 +12,50 @@ bitta qadam, raqamlar, yangi teshik 0, toza rasmlar).
   - `ec3c8c8` docs(handoff), `b14fbb5` feat(garments): `clone_garment` buyrugʻi
   - `c89818a` sized render round 28, `1151cff` round 29, `9e40f82` round 30, `85c1292` round 31,
     `09a1734` (runner X, round 32 da qaytarildi), `51edb54` round 32 (plan B), `87c0edb` handoff
-- **Commit qilinmagan (2026-11-30), egasi commit qilishni aytmagan:**
-  - round 33 (#131): `mls.py` (`sized_sleeve="arm"`, `SIZED_ARM_TUBE`), `run_sized.py` (`ARM=1`), `tests_mls.py`
-  - tezlik (#132, #133): `mls.py` (`mls_rigid_inverse`, tube label rasm, `last_guard`), `warp.py` (`memo`,
-    `_mls_adapt_kwargs` -> `last_guard="off"`), `avatars/prep.py` (`body_session`), `tryon_studio/celery.py`
-    (rembg preload), `docker-compose.yml` + `.env.example` + README (`CELERY_CONCURRENCY=4`, `REMBG_PRELOAD=1`),
-    `frontend/src/components/usePoll.ts` + `usePoll.test.ts`, `frontend/src/api/types.ts` + docs/04
-    (`tshirt_config.last_guard`), `tests_mls.py` (+6, production config testlari #133 ga moslandi)
-  - vositalar: `tools/tryon_check/speed_check.py` (yangi), `tools/tryon_check/prod_vs_bench.py` (#113 `tube_clip`,
-    #133 `last_guard`, KEEP=45), `tools/rembg_compare/run.py` (yangi), `.gitignore` (`tools/rembg_compare/out/`)
-  - docs/06 ("Sized render, round 33", "Speed, 2026-11-30"), docs/09 #131-#133, HANDOFF, CLAUDE.md
+- `8f5ad21` (lokal): round 33, tezlik #132-#133, `rembg_compare`, docs #131-#133.
+- **Commit qilinmagan:** #134 sized render production da (`mls.sized_scale_for`, `warp.render_tryon(sized_scale=)`,
+  `tasks.py`, `tests_sized.py`, `types.ts` + `uz.ts` (`sized_skipped`), docs/04, docs/06, docs/09 #134, CLAUDE.md,
+  `prod_vs_bench.py` (SIZED), `tools/tryon_check/sized_sheet.py`).
+  Round 34b benchmark (production ga ulanmagan): `mls.shoulder_lift` + `tshirt_layer(sized_shoulder_lift=)`
+  (default "off" = piksel-bir xil), `tools/warp-benchmark/run_shoulder34b.py`, docs/06 "Shoulder lift, round 34b",
+  docs/09 #135 (yoqa qarori).
 - Commit qilinmaydi: `smt.txt`, `tools/warp-benchmark/run_pants28.py`, har qanday `out/` papka. `flags.py` va
   `prompts/04` ga tegilmaydi (shuning uchun #133 sozlamasiz, `render_tryon` ichida).
-- Testlar (2026-11-30): 563 backend (~6 min), tsc, lint, 100 vitest; `prod_vs_bench.py` 0 / 24 juft;
-  `speed_check.py` bazasi #133 dan keyin qayta saqlangan. `own_body_path.py` bu sessiyada ishlatilmagan.
+- Testlar (2026-11-30, #134 dan keyin): 573 backend (~6 min), tsc, lint, 100 vitest; `prod_vs_bench.py` 0 / 42
+  juft (24 eski + 18 sized); `speed_check.py`: bazadagi 48 holat 0 px (body 24 ning 7 holati bazada yoʻq, bazani
+  qayta saqlash kerak). 34b dan keyin tests_mls + tests_sized OK (toʻliq suite ishlatilmagan).
 - Worker: 4 jarayon, har biri rembg modellarini ishga tushganda yuklaydi (xotira ~1.5 GB / 7.8 GB). Engine
   oʻzgargandan keyin `docker compose restart backend worker` (qilingan).
 - Dev DB: #110 (S: koʻkrak 43, yelka 36, uzunlik 61.5), #111 "Uniqlo crew M", #112 "Uniqlo crew XL" (user 16)
-  bitta rasmning oʻlcham nusxalari (`clone_garment`). #44 endi `adapt`, keep_shape kiyim faqat #45. Tasdiqlangan
-  oʻz tana yoʻq.
+  bitta rasmning oʻlcham nusxalari (`clone_garment`). #113 (Uniqlo, oʻlchami bor: koʻkrak 49, yelka 39, uzunlik 66,
+  yoqa poligoni bor). #44 endi `adapt`, keep_shape kiyim faqat #45. Tasdiqlangan oʻz tana: body 24 (ayol, 173 sm,
+  toʻq kulrang baland yoqali mayka), oxirgi try-on job 596.
 - `.env`: `AI_DEV_BYPASS=1`, `BODY_AI_CHECK_ENABLED=0`, `TRYON_WARP=mls`; `FIT_CHECK_ENABLED` default 0.
-- Worker konteynerining `~/.u2net` (volume `u2net`) da 711 MB `tmpim6fyqpj` (eski tugamagan yuklash) bor: egasi
-  oʻchirishni hal qilmagan. U yerga taqqoslash uchun `u2netp.onnx` va `silueta.onnx` ham yuklangan.
+- Worker `~/.u2net` da taqqoslash uchun `u2netp.onnx` va `silueta.onnx` ham bor (553 MB jami).
 
 ## 2. Oxirgi ishlar (2026-11-30)
+
+- **Round 34b, yelka cheti (benchmark, egasi koʻrib chiqyapti):** sized renderda kiyimning yuqori cheti yoqa bilan
+  yelka nuqtasi oraligʻida tana chizigʻidan 5-21 px pastda qolardi (yelkada teri uchburchaklari, body 24 da eng
+  koʻp). `mls.shoulder_lift`: qatlam tayyor boʻlgach, yoqa nuqtasidan yelka nuqtasi + 10 px gacha boʻlgan
+  ustunlarda tana chizigʻi 1-30 px balandda boʻlsa, kiyimning yuqori 12 px matosi tana chizigʻidan 3 px tepagacha
+  choʻziladi (silliqlangan, faqat px qoʻshadi, yoqa ustunlariga tegmaydi). #110-#113 x 6 avatar + body 24:
+  ochiq teri 3223 -> 2 px, yangi teshik 0, yoqa sohasida farq 0, buklanish 15656 -> 15656. Sheet lar
+  `tools/warp-benchmark/out/shoulder34b/` (`shoulders_<id>.png` 2x, `full_<id>.png`, `table.md`). Kuzatuv: av3
+  chap va av4 oʻng yelkada koʻtarilgan chet biroz notekis (mayda tishchalar).
+- **Round 34 (MLS ga qoʻshimcha yelka juftlari 25 / 50 / 75 / 90 %) muvaffaqiyatsiz, oʻchirildi** (egasi): 5 variant,
+  ochiq teri atigi -10..-13 %, yangi teshik 929-1746, yoqa siljidi (docs/06).
+- **#135 yoqa: hech narsa oʻzgartirilmaydi** (egasi). Body 24 + #113 da yoqa teshigi kesilgan (`neck_hole: true`),
+  teshikdan foydalanuvchining oʻz maykasi koʻrinadi (mayka yoqasi futbolka yoqasidan baland). Oʻz tanada teri bilan
+  toʻldirish taqiqlangan (rule 12).
+
+- **#134 sized render production da** (egasi: sozlamasiz, barcha kiyimlarga oʻlcham kiritiladi). Oʻlchami bor har
+  bir futbolka `fit_mode` dan qatʼi nazar round 33 bilan chiziladi (`tshirt_config.sized`). Boʻy yoki nuqta yoʻq:
+  avvalgidek + `sized_skipped`. Tube bir tomonda qurilmasa: round 31 yenglar + `tube_fallback`. Gate: production =
+  benchmark 0 px (#110-#112 x 6 avatar, qatlam va yakuniy rasm), oʻlchamsiz kiyimlar oʻzgarmagan (0 / 48, 0 / 24).
+  Sheet: `tools/tryon_check/out/sized_sheet/sheet.png`. Avatarlarning boʻyi nominal (erkak 170, ayol 165 / 170):
+  bir xil boʻyli avatarlarda `s` bir xil. Keyinga qoldirildi: av5 manjet nuqtalari, av3 manjet uchi.
+- **Worker volume:** `~/.u2net/tmpim6fyqpj` (711 MB) oʻchirildi.
 
 - **#133 oxirgi himoya production da oʻchiq** (egasi): round 12b himoyasi butun futbolka qatlamini ikkinchi marta
   chizardi (~0.53 s). `render_tryon` adapt + side floor "mask" uchun `last_guard="off"` beradi, `tshirt_layer`
@@ -69,11 +89,18 @@ bitta qadam, raqamlar, yangi teshik 0, toza rasmlar).
 
 ## 3. Keyingi qadam (egasi tanlaydi)
 
+- **Round 34b ni production ga ulash** (egasi sheet larni koʻrmoqda): sized yoʻlda `render_tryon` ->
+  `sized_shoulder_lift="r34b"` (sozlamasiz), `prod_vs_bench` 0 px, `tests_sized` ga test, docs/09 #136, CLAUDE.md.
+  Savol ochiq: notekis chetni (av3, av4) avval silliqlash kerakmi.
+- **Kiyim nomi maydoni** (egasi soʻradi, reja koʻrsatilgan, javob kutilmoqda): `GarmentUpload.tsx` ga "Nomi
+  (ixtiyoriy)" (backend allaqachon `name` ni qabul qiladi). Savollar: faqat futbolkadami yoki shimda ham; Garderob
+  kartochkalarida nom koʻrsatilsinmi.
+- **#134 + 34b ni commit qilish** (egasi aytmagan).
+
 - **rembg modeli:** egasi sheet ni koʻradi. Taklif: futbolkaga u2netp (2.1 s tejaladi), shimga isnet qoladi
   (tez modellar shim va manekenda yomon). Ochiq: katta kiyim rasmlarini yuklashda kichraytirish (shim 2752x1536).
-- **Sized render (round 33) ni production ga ulash:** sozlama, faqat oʻlchami bor kiyimlar; `render_tryon` dan
-  `sized_scale` + `sized_sleeve="arm"`. Ochiq kichik nuqsonlar: manjet ichki burchagidagi mayda och nuqtalar (av5),
-  av3 manjet uchi.
+- **Kiyimlarga oʻlcham kiritish** (`set_garment_sizes`) va sized renderni oʻsha kiyimlarda tekshirish
+  (`sized_sheet.py`); shim oʻlchamlari renderda hali ishlatilmaydi.
 - **docs/11 5-qadam:** mavjud kiyimlarga haqiqiy sm (`set_garment_sizes`; dev DB da faqat #110-#112 da oʻlcham bor,
   flag 1 da qolganlari `GARMENT_SIZE_MISSING`), 6 avatar x kiyim jadvali, `FIT_RULES` ni sozlash,
   `FIT_CHECK_ENABLED=1`, `build_demo` qayta.
@@ -108,8 +135,14 @@ docker compose up -d --force-recreate backend worker  # migratsiya / docker-comp
 # tezlik: production renderlar oldin / keyin piksel-bir xil (baza /tmp/speed_base, backend konteynerida):
 docker compose exec -T -e MODE=save backend python manage.py shell < tools/tryon_check/speed_check.py
 docker compose exec -T -e MODE=compare backend python manage.py shell < tools/tryon_check/speed_check.py
-# production = benchmark chaqiruvi (adapt #28 / #43 / #40, keep_shape #45):
+# production = benchmark chaqiruvi (adapt #28 / #43 / #40, keep_shape #45, sized #110-#112):
 docker compose exec -T backend python manage.py shell < tools/tryon_check/prod_vs_bench.py   # pairs that differ: 0
+# round 34b yelka cheti (round 30 | 34b, metrikalar table.md da):
+docker compose exec -T [-e GARMENTS=110,111,112,113] [-e BODIES=24] backend python manage.py shell < tools/warp-benchmark/run_shoulder34b.py
+docker compose cp backend:/tmp/warp_benchmark/shoulder34b/. tools/warp-benchmark/out/shoulder34b/
+# sized production renderlar (toza sheet):
+docker compose exec -T -e GARMENTS=110,111,112 backend python manage.py shell < tools/tryon_check/sized_sheet.py
+docker compose cp backend:/tmp/sized_sheet/. tools/tryon_check/out/sized_sheet/
 # rembg modellari (docstring ga qarang): sheet.png, table.md -> tools/rembg_compare/out/
 docker compose exec -T worker mkdir -p /tmp/rembg_in && docker compose cp test-garments/. worker:/tmp/rembg_in/
 docker compose exec -T worker python manage.py shell < tools/rembg_compare/run.py
