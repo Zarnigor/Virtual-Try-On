@@ -866,3 +866,11 @@ _(none blocking P0)_
     T-shirt's (here a high-neck tank, ~50 px). No skin fill on an own body (docs/02 rule 12, #89), the hole is not
     shrunk. Same session: round 34 (more MLS shoulder pairs) failed and was removed; round 34b (`mls.shoulder_lift`)
     is a benchmark waiting for the owner (docs/06).
+
+## Decided 2026-12-01: shoulder lift in production
+136. **2026-12-01: round 34b is in production for the sized render** (owner, no setting). `render_tryon` passes
+    `sized_shoulder_lift="r34b"` with every `sized_scale` (also on the round 31 tube fallback);
+    `tshirt_config.sized.shoulder_lift: r34b`. The slightly jagged raised edge on av3 (left) / av4 (right) is
+    accepted as is (no smoothing). Gate: production = benchmark with r34b 0 px (18 / 18, `prod_vs_bench.py`).
+    Same day (owner): `FIT_CHECK_ENABLED=1` in the local `.env` (the default in `.env.example` / docker-compose
+    stays 0): try-on now refuses garments without sizes (`GARMENT_SIZE_MISSING`).

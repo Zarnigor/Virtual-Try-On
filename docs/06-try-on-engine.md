@@ -2208,7 +2208,7 @@ Other open: tiny light specks at the inner cuff corner (av5 crop), the cuff end 
 Outputs (gitignored): `tools/warp-benchmark/out/sized33_arm_median_C/` (sheet_sized.png, crop_sleeves_av4.png,
 crop_sleeves_av5.png, table_sized.md, results_sized.json).
 
-### Shoulder lift, round 34b (2026-11-30, benchmark, NOT production)
+### Shoulder lift, round 34b (2026-11-30; in production since docs/09 #136, sized render only)
 Problem: in the sized render the T-shirt's top edge between the collar and the body shoulder point sits 5-21 px
 below the figure's top edge (skin triangles on the shoulders, worst on own body 24). Nearly all of it is inside the
 shoulder point (outside it 0-11 px in total).

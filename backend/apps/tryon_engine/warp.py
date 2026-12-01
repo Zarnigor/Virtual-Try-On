@@ -2439,9 +2439,9 @@ def render_tryon(base: np.ndarray, body_lm: dict, garments: list, H: int = 1200,
                 adapt_kw["tube_clip"] = mls_tube_clip
                 cfg["tube_clip"] = mls_tube_clip
         if sized:  # docs/09 #134: round 33 (base / source: the tank cap on admin avatars, round 29)
-            cfg["sized"] = {"scale": round(float(sized_scale), 4), "sleeve": "arm"}
+            cfg["sized"] = {"scale": round(float(sized_scale), 4), "sleeve": "arm", "shoulder_lift": "r34b"}
             adapt_kw = {**adapt_kw, "sized_scale": float(sized_scale), "sized_sleeve": "arm", "base": base,
-                        "source": source}
+                        "source": source, "sized_shoulder_lift": "r34b"}  # docs/09 #136: round 34b, no setting
         try:
             mls_layer, mls_info = mls_engine.tshirt_layer(
                 *by_type["tshirt"], body_lm, mask, fit, H, W,

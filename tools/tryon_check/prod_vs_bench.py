@@ -87,7 +87,7 @@ for gid in SIZED:
         def sized_layer(*args, **kw):
             return real_layer(*args, **{**kw, "sized_scale": s, "sized_seam_inset": 0.0,
                                         "sized_sleeve_ratio": mls.SLEEVE_MAX_ARM_RATIO, "sized_shoulder_rest": True,
-                                        "debug_map": True, "sized_sleeve": "arm", "sleeve_variant": "C",
+                                        "debug_map": True, "sized_sleeve": "arm", "sleeve_variant": "C", "sized_shoulder_lift": "r34b",
                                         "base": cv2.resize(warp._bgra(base), (600, 1200)), "source": "avatar"})
         with mock.patch.object(mls, "tshirt_layer", side_effect=sized_layer):
             want_img, _, d2 = warp.render_tryon(base, a.landmarks, [("tshirt", g_img, glm)], 1200, 600,
