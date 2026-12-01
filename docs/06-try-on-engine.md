@@ -2207,6 +2207,11 @@ Other open: tiny light specks at the inner cuff corner (av5 crop), the cuff end 
 Outputs (gitignored): `tools/warp-benchmark/out/sized33_arm_median_C/` (sheet_sized.png, crop_sleeves_av4.png,
 crop_sleeves_av5.png, table_sized.md, results_sized.json).
 
+### Sized render in production (2026-11-30; docs/09 #134)
+Round 33 is wired: `tasks._do_warp` -> `mls.sized_scale_for` -> `render_tryon(sized_scale=)` for every T-shirt with
+`sizes` (no setting). Same call as `run_sized.py ARM=1 SLEEVE_VARIANT=C`: 0 px on 18 / 18 (layer + final image).
+Fallbacks: tube skipped -> round 31 sleeves; no height -> as before + `sized_skipped`.
+
 ### Speed, 2026-11-30 (production, pixel-identical; docs/09 #132)
 Team lead: renders are slow. Measured on the production path (render_tryon with the worker flags, 6 avatars x
 T-shirts 28 / 43 / 40 adapt, 45 keep_shape, pants 18 / 49, outfit 28 + 18, round 33 sized #111 = 48 cases):

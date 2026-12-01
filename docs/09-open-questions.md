@@ -845,3 +845,18 @@ _(none blocking P0)_
     isnet-general-use 2.6 s | u2netp 0.48 s (IoU vs isnet: T-shirts 0.995-0.997; mannequin 0.83, keeps the mannequin
     neck; pants 0.28, keeps the background between and beside the legs) | silueta 0.89 s (T-shirts 0.987-0.992,
     mannequin 0.82, pants 0.57). Model not changed: owner to decide.
+
+## Decided 2026-11-30: sized render in production
+134. **2026-11-30: every T-shirt with real sizes is drawn at its real size** (owner; no setting: "all garments will
+    get sizes"). `tasks._do_warp` computes `s = mls.sized_scale_for(...)` (the run_sized `PPC=median` rule: body px
+    per cm from `head_top` -> `foot_bottom` / the body's or avatar's `height_cm`, garment px per cm = median of the
+    armpit, shoulder and length spans / chest_width, shoulder_width, length) and passes `render_tryon(sized_scale=s)`.
+    The T-shirt then runs on the keep_shape MLS path with `sized_sleeve="arm"` (round 33, sleeve variant C) whatever
+    its `fit_mode`; `tshirt_config.fit_mode: keep_shape`, `tshirt_config.sized: {scale, sleeve}`. MLS only (parts
+    ignores it); no pants tuck (as keep_shape). Tube skipped on a side -> rendered again with `sized_sleeve="adapt"`
+    (round 31), `tube_fallback`, `sized.sleeve: adapt`. Sizes but no height / landmark -> rendered as before,
+    quality warning `sized_skipped`. Gate: production = benchmark 0 px (layer and final image) on #110 / #111 / #112 x
+    6 avatars (`prod_vs_bench.py` SIZED), T-shirts without sizes unchanged (`speed_check.py` 0 / 48, prod_vs_bench
+    adapt + keep_shape 0 / 24). Sized render 0.57-0.68 s. Sheet: `tools/tryon_check/sized_sheet.py`. Deferred
+    (owner): av5 light dots in the cuff's inner corner, av3 cuff tip. Not yet: pants sizes in the render, sizes on
+    the other DB garments.

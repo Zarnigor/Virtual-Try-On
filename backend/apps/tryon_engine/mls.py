@@ -414,6 +414,27 @@ SIZED_ARM_TUBE = {"sleeve_mode": "tube", "tube_arm": "finished", "cuff_mode": "h
 SIZED_SLEEVE_ARMPIT = True  # round 31: the armpit target moves to the adapt one (False: only for the ablation run)
 
 
+def sized_scale_for(glm, sizes, body_lm, height_cm):
+    """docs/09 #134: tshirt_layer(sized_scale=) for a T-shirt with real sizes, the run_sized PPC=median rule.
+    body px per cm = (foot_bottom.y - head_top.y) / height_cm; garment px per cm = the median of armpit span /
+    chest_width, shoulder span / shoulder_width and (hem.y - collar.y) / length, rounded to 4 places as in the
+    benchmark; s = body / garment. None when a size, the height or a landmark is missing or not positive."""
+    try:
+        sizes = sizes or {}
+        cm = [float(sizes[k]) for k in ("chest_width", "shoulder_width", "length")]
+        height = float(height_cm or 0)
+        spans = [_f(glm["armpit"]["right_x"]) - _f(glm["armpit"]["left_x"]),
+                 _f(glm["shoulder"]["right_x"]) - _f(glm["shoulder"]["left_x"]),
+                 _f(glm["hem"]["y"]) - _f(glm["collar"]["y"])]
+        body_ppc = (_f(body_lm["foot_bottom"]["y"]) - _f(body_lm["head_top"]["y"])) / height if height > 0 else 0
+    except (KeyError, TypeError, ValueError):
+        return None
+    if min(cm) <= 0 or min(spans) <= 0 or body_ppc <= 0:
+        return None
+    ppc = sorted(p / c for p, c in zip(spans, cm))[1]
+    return body_ppc / round(ppc, 4)
+
+
 def sized_adapt_sleeves(pairs, glm, blm, mask, s, sleeve_variant, cap_ratio, report, armpit=True):
     """Round 31 (sized render, sized_sleeve="adapt"), in place, after the collar shift, the shoulder rest and the side
     floor: the sleeve pairs are set again with the production adapt (round 7) rule from the FINAL shoulder targets,

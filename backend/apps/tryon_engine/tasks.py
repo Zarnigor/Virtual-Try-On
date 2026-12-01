@@ -34,13 +34,15 @@ def _do_warp(outfit):
     id: bool}, tshirt_config: {garment id: {...}}, finish, render_ms} for the job result (neck_hole: the owner
     polygon was used, debug, docs/09 #102; tshirt_config: what the T-shirt render actually used, docs/09 #105;
     finish: "r17" when a garment got the round 17 finish, else "off", docs/09 #107, #108; render_ms: the render_tryon
-    call, without file I/O)."""
+    call, without file I/O). A T-shirt with real sizes is drawn at its real size (docs/09 #134, MLS only); when the
+    body / avatar height or a landmark is missing it renders as before with quality warning "sized_skipped"."""
     import time
     import cv2
     from django.core.files.base import ContentFile
     from django.conf import settings
     from apps.garments.landmark_checks import engine_landmarks, mls_ready
     from apps.tryon_engine.flags import render_flags
+    from apps.tryon_engine.mls import sized_scale_for
     from apps.tryon_engine.warp import render_tryon
 
     base_path = outfit.body.image.path if outfit.body else outfit.avatar.image.path
@@ -61,10 +63,17 @@ def _do_warp(outfit):
                 not mls_ready(garment.type, garment.landmarks):
             flags["warp_engine"] = "parts"  # MLS needs the main set + the collar points (docs/09 #98, #102)
             quality.append("mls_fallback")
+    sized_scale = None
+    shirt = next((g for g in outfit.garments.all() if g.type == "tshirt" and g.sizes), None)
+    if shirt is not None and flags.get("warp_engine") == "mls":  # docs/09 #134
+        height = (outfit.body or outfit.avatar).height_cm
+        sized_scale = sized_scale_for(engine_landmarks("tshirt", shirt.landmarks), shirt.sizes, base_lm, height)
+        if sized_scale is None:
+            quality.append("sized_skipped")
 
     t0 = time.perf_counter()
     final_bgr, warns, debug = render_tryon(base_img, base_lm, garments, settings.CANVAS_H, settings.CANVAS_W,
-                                           fit_modes=fit_modes, **flags)
+                                           fit_modes=fit_modes, sized_scale=sized_scale, **flags)
     render_ms = int(round((time.perf_counter() - t0) * 1000))
     debug = debug or {}
     if warns:
