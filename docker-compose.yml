@@ -80,7 +80,8 @@ services:
   worker:
     build: ./backend
     entrypoint: []
-    command: celery -A tryon_studio worker -l info
+    # concurrency: worker processes; each keeps its own rembg models (~0.4 GB each with REMBG_PRELOAD=1)
+    command: sh -c "celery -A tryon_studio worker -l info --concurrency=$${CELERY_CONCURRENCY:-4}"
     volumes:
       - ./backend:/app
       - media:/app/media
@@ -128,6 +129,8 @@ services:
       - TRYON_PANTS_DEBUG_DIR=${TRYON_PANTS_DEBUG_DIR:-}  # DEBUG only: pants debug images folder (docs/09 #122)
       - GARMENT_FLATTEN_LIGHTING=${GARMENT_FLATTEN_LIGHTING:-1}  # flatten lighting of near-solid garments
       - REMBG_MODEL=${REMBG_MODEL:-isnet-general-use}  # garment background removal model
+      - REMBG_PRELOAD=${REMBG_PRELOAD:-1}  # load the rembg models when a worker process starts: 1 | 0
+      - CELERY_CONCURRENCY=${CELERY_CONCURRENCY:-4}  # worker processes (was the CPU count, 10)
       - GARMENT_MASK_DEBUG_DIR=${GARMENT_MASK_DEBUG_DIR:-}  # DEBUG only: raw + final garment masks folder
       - AI_DAILY_LIMIT=${AI_DAILY_LIMIT:-5}
       - AI_GARMENT_DAILY_LIMIT=${AI_GARMENT_DAILY_LIMIT:-5}

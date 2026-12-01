@@ -1911,3 +1911,353 @@ render (the hem is on the ankle line now: length rule, not holes); new holes 20 
 background pocket between #47's hem "ear" corner and the narrower pants, the known #47 corner, T-shirt unchanged)
 and 1 px in #49 on avatar 6 (the open gap between the legs). T-shirt regression fixtures pixel-identical; 229
 `apps.tryon_engine` tests pass.
+
+### Sized render, round 28 (2026-11-26, benchmark, NOT production, no decision)
+Idea (owner): draw a T-shirt at its real size (cm, docs/11) on the body. Keyword
+`mls.tshirt_layer(..., sized_scale=None)` (keep_shape path only; `render_tryon` never passes it; None = the output
+before, fixtures green, `SizedScaleTests`). With `sized_scale=s`:
+- s replaces the shoulder / "fit" scale, no drop; translation as before (shoulder-line centres).
+- k = 0 on x and y for shoulder, armpit, chest, waist, hem: each target is the aligned real-size point (no hem rule).
+- Side floor of round 10 (landmark mode) on armpit / chest / waist / hem x, applied after the collar shift
+  (`mls.sized_floor`), plus the round 10 second stage.
+- Collar (owner): the whole garment moves down so the collar sits on the regular collar row (`keep_neck_dy`, #121);
+  the shoulder targets are NOT bound to the body's shoulder row.
+- Cuffs: arm direction from the aligned shoulder point, length and width = the garment's own x s.
+- `info["sized"]`: s, neck_dy, floor_moved, floor_dx_px, hem_y, body_hem_y, shoulder_x.
+
+Runner `tools/warp-benchmark/run_sized.py` (GARMENTS = size clones, PPC = chest | shoulder | length): production
+render_tryon with keep_shape and production flags, the layer patched in the runner only. body_ppc = figure px /
+height_cm; garment_ppc = chest span / chest_width, shoulder span / shoulder_width, (hem.y - collar.y) / length.
+Data: #110 (S: chest 43, shoulder 36, length 61.5), #111 (M: 46 / 37.5 / 63.5), #112 (XL: 52 / 40 / 68), one photo
+(Uniqlo crew, ghost-mannequin product shot, not a flat lay), 6 avatars.
+
+garment_ppc (px / cm): chest 11.49 / 10.74 / 9.50, shoulder 16.47 / 15.81 / 14.83, length 16.85 / 16.32 / 15.24;
+spread 46.6 / 51.9 / 60.4 %. On this photo the chest landmark span is 494 px, the shoulder span 593 px (the flat chart
+says chest 43 > shoulder 36): the visible front of a rounded torso is about 0.7 x its flat width; shoulder and
+length agree within 2 %.
+
+| PPC | size | seam width on body cm | hem vs body hem row cm | neck dy px | floor moved pairs | uncovered px | excess px | fold max |
+|---|---|---|---|---|---|---|---|---|
+| chest | S / M / XL | 51.6 / 55.2 / 62.4 | +26.5..+32.9 / +32.7..+39.2 / +45.3..+51.7 | 21-43 | 0-4 | 3756-8472 | 15014-120497 | 0.0070 |
+| shoulder | S / M / XL | 36.0 / 37.5 / 40.0 | -0.7..+5.6 / +1.7..+8.2 / +6.0..+12.6 | 3-17 | 0-6 | 2062-13518 | 0-11399 | 0.0073 |
+
+Growth S -> XL per avatar (PPC=shoulder): hem +43.6..+46.7 px = +6.7..+7.1 cm (chart length +6.5 cm), seam width
++25.8..+26.6 px = +4.0 cm (chart +4.0 cm), each seam 12.9-13.3 px out per side. PPC=chest: hem +18.8..+19.0 cm,
+seam width +10.8 cm (the whole photo scaled by the chest ratio 52 / 43).
+Problems seen on the sheets and 2x crops, PPC=shoulder: skin and the grey tank on top of the shoulders between
+the collar and the sleeve, every size, every avatar (largest on av3, av6, smallest on av1 / av4 XL; the real seam
+line is narrower than the body's shoulders, which the shoulder targets are no longer bound to: uncovered
+6007-13518 px on av3 / av6, floor moved 6 pairs up to 211.5 px); small round fabric knobs at the armpit / inner
+cuff (av1, av2, av3, av5, av6 on S and M, fewer on XL); a grey strip between the sleeve underside and the torso
+below the armpit (av2 S, av6 S / M); the sleeve hem cuts straight across the arm and the sleeves stand out
+straight from the seam (MLS sleeves, keep_shape path, no tube); grey tank visible at the neck where the collar
+moved down (av2, av3, av5 every size, av1 XL; not on av4, av6); XL hem corners flare slightly outward (av5, av6).
+PPC=chest: every size about 1.4x its chart size, a dress (hem +26.5..+51.7 cm below the body hem row, mid-thigh
+to knee; seam line 51.6-62.4 cm for a 36-40 cm chart); sleeves reach the elbow and stand out wide, puffed on the
+female avatars (av4, av5); a large grey tank band at the neck on every avatar (neck dy 21-43 px); on XL the torso
+side edge runs over the forearm with a stepped edge and round knobs at the sleeve hem (av4); excess 15014-120497
+px outside the figure. Runtime 0.32-0.46 s (PPC=shoulder), 0.30-0.43 s (PPC=chest).
+Outputs (gitignored): `tools/warp-benchmark/out/sized_chest/`, `tools/warp-benchmark/out/sized_shoulder/`.
+
+### Sized render, round 29 (2026-11-26, benchmark, NOT production, no decision)
+Owner changes after round 28 (all keyword-only on the sized path; `sized_scale=None` stays pixel-identical, the r7 /
+r10 / neck-hole / keep_neck fixtures pass; `render_tryon` passes neither `sized_scale` nor `sized_seam_inset`):
+- PPC: garment_ppc from the ARMPIT span / chest_width (chart chest = armpit to armpit), shoulder span /
+  shoulder_width, (hem.y - collar.y) / length; runner `PPC=median` (default, the median of the three) | armpit |
+  shoulder | length; a source more than 10 % from the median is a warning naming it (`ppc_warning`).
+- Seam floor: shoulder x targets = max(real seam, body shoulder point - `sized_seam_inset`) (left mirrored);
+  `SHOULDER_SEAM_INSET` 0 px, runner `INSET=4` to compare; a larger size still moves the seam out.
+- Sleeves: the adapt (round 7) cuff rule, shared code `mls._cuffs_on_arm` (adapt output unchanged): cuff on the arm
+  centre line, perpendicular to the arm, width min(real cuff width x s, arm width x `CUFF_ARM_EASE`), mid-sleeve
+  pairs, cuff_mid (variant C); only the length is real: cuff middle at |cuff mid - shoulder point| x s from the
+  seam target, along the arm.
+- Collar: (a) kept; with source="avatar" and the avatar image (runner) the shift is capped so the front neckline
+  point (neck_c) never goes below the avatar's own top edge on the neck centre column (`mls.avatar_top_edge`, first
+  non-skin row below neck.y); source="body": no cap. `info["sized"]`: neck_dy_wanted, neck_dy, neck_cap (none | tank
+  | no_base), avatar_top_edge_y, seam_floor_moved.
+
+Data: #110 (S), #111 (M), #112 (XL), 6 avatars. garment_ppc armpit / shoulder / length (spread): S 11.98 / 16.47 /
+16.85 (40.7 %), M 11.20 / 15.81 / 16.32 (45.7 %), XL 9.90 / 14.83 / 15.24 (53.8 %); warning on all three: armpit
+-27.3 / -29.2 / -33.2 % from the median (the median is the shoulder value).
+
+| run | seam width on body cm (S..XL) | hem vs body hem row cm | hem S -> XL | collar dy used / wanted (cap) | seam floor | side floor pairs (max dx px) | uncovered px | excess px | fold max | runtime s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| median, inset 0 | av1 38.5 -> 40.0, av2 41.9, av3 46.7, av4 36.0 -> 40.0, av5 41.6, av6 39.9 -> 40.0 | -1.5..+11.8 | +6.3..+6.9 cm | 0 / 3-11 (tank) on av1, av2, av3, av5; 12-13 / 12-17 on av4; 12-16 / 12-16 (none) on av6 | 0-2 | 0-6 (211.5) | 1020-9574 | 0-7829 | 0.0032 | 0.39-0.63 |
+| armpit, inset 0 | 49.5 / 53.0 / 59.9 | +19.7..+41.2 | +15.2..+16.3 cm | 0-15 / 18-40 (tank) | 0 | 0-4 (58.0) | 1323-3011 | 6268-98361 | 0.0189 | 0.32-0.44 |
+| median, inset 4 | as inset 0 minus 8 px where the floor holds (av2 263, av3 294, av5 261 px) | as inset 0 | +6.3..+6.9 cm | as inset 0 | 0-2 | as inset 0 | 1024-9828 | 0-7829 | - | - |
+
+Per avatar, median inset 0, S -> XL: hem +40.6 px (+6.3 cm) on av1-av5, +44.6 px (+6.9 cm) on av6 (chart +6.5 cm);
+seam width +9.6 px / +1.5 cm (av1), +26.6 px / +4.0 cm (av4, chart +4.0), +0.4 px (av6), 0 on av2, av3, av5 (the
+body shoulders, 41.6-46.7 cm, are wider than the XL seam, 40 cm: the floor holds every size); uncovered S -> XL
+2010 -> 1075 (av1), 2707 -> 1222 (av2), 9317 -> 4306 (av3), 2374 -> 2022 (av4), 2136 -> 1020 (av5), 9574 -> 7468 (av6).
+
+Remaining problems (median, inset 0, sheets + 2x crops of all 6 avatars): skin and the grey tank on top of the
+shoulders between the collar and the sleeve on the plus avatars (av3, av6, every size) and a sliver on av5 S: the seam
+floor holds the width but the garment's straight shoulder line stays below the body's sloped shoulder top (k = 0 on
+y), and on av6 the uncapped 12-16 px collar shift lowers it further (no tank edge found there); the sleeves balloon
+into a puff with a gathered / ruffled cuff edge (av4, av5, av1 XL): the cuff is capped to the arm width while the
+sleeve body keeps its real width; the knobs remain at the inner cuff (av5 S / M, av6 S / M / XL) and the cuff edge is
+ruffled on av5 XL; the grey tank still shows inside the neckline on av2, av5 (every size) with the shift capped to 0:
+the cap measures from the neck_c landmark point, the neckline hole polygon opens lower than it; a grey strip between
+the sleeve underside and the torso below the armpit (av6 S / M); the seam does not grow with the size on avatars whose
+shoulders are wider than the XL seam (av2, av3, av5). PPC=armpit: every size about 1.37x its chart size again (a
+dress: hem +19.7..+41.2 cm, seam 49.5-59.9 cm for a 36-40 cm chart, excess up to 98361 px).
+Outputs (gitignored): `tools/warp-benchmark/out/sized_median_inset0/`, `sized_armpit_inset0/`, `sized_median_inset4/`.
+
+### Sized render, round 30 (2026-11-26, benchmark, NOT production, no decision)
+Owner review of round 29: the size difference is visible and correct; two defects fixed, plan B column added.
+- Shoulders rest on the body (`mls.shoulder_rest`, keyword `sized_shoulder_rest=True`; False = round 29), after the
+  collar shift: the shoulder targets' y never below the body shoulder row (up allowed); per side a slope pair from
+  the garment's top edge at 50 % between the collar edge and the shoulder point to (aligned x, body top edge -
+  `SHOULDER_SLOPE_LIFT` 3 px), added only when the aligned point lands below that target.
+- Sleeve cap: sized cuff width = min(real cuff x s, arm width across the arm x `sized_sleeve_ratio`, default
+  `SLEEVE_MAX_ARM_RATIO` 1.35); `_cuffs_on_arm(cap_ratio=CUFF_ARM_EASE)` keeps adapt unchanged; `info["sized"]["cuff"]`.
+- Plan B (runner only, no engine change): the production adapt render with the T-shirt layer changed before the
+  compositor: rows below the chest target row remapped so the hem lands on collar row + real length x body_ppc;
+  from the armpit row down the torso run (alpha run through the axis) scaled around the axis by
+  f = max(1, 2 x chest_width / body chest), ramped over 20 rows.
+Runner `run_sized.py` (`SLEEVE_RATIO`, `SHOULDER_REST`); shoulder_top_skin_px = the round 8b band anchored on the body
+shoulder points (the same box in every cell), measured on each sized cell rendered with and without the shoulder rest.
+Data #110 S / #111 M / #112 XL, 6 avatars, PPC=median, inset 0.
+
+shoulder_top_skin_px round 29 -> round 30 (S / M / XL), SLEEVE_RATIO 1.35:
+| avatar | S | M | XL | slope pairs (S / M / XL) | seam y floored |
+|---|---|---|---|---|---|
+| av1 male slim | 828 -> 828 | 883 -> 883 | 1011 -> 1011 | 0 / 0 / 0 | 0 |
+| av2 male average | 1004 -> 960 | 925 -> 925 | 1067 -> 1067 | 2 / 0 / 0 | 0 |
+| av3 male plus | 1007 -> 812 | 946 -> 816 | 795 -> 793 | 2 / 2 / 1 | 0 |
+| av4 female slim | 1583 -> 1169 | 1578 -> 1247 | 1432 -> 1372 | 2 / 1 / 0 | 2 / 2 / 2 |
+| av5 female average | 1004 -> 1004 | 999 -> 999 | 1103 -> 1103 | 0 / 0 / 0 | 0 |
+| av6 female plus | 1650 -> 983 | 1837 -> 1086 | 1978 -> 1231 | 2 / 2 / 2 | 2 / 2 / 2 |
+
+Cuff / arm width: 1.35 (the cap) on av1, av2, av4, av5 every size; av3 1.19-1.34 and av6 1.17-1.32 (the real cuff is
+narrower than the cap). SLEEVE_RATIO 1.2 / 1.5: the ratios follow the cap (av2 1.36-1.50 at 1.5); shoulder top skin
+within 12 px of 1.35; uncovered within 220 px (av6 XL 6501 at 1.2), excess within 300 px of 1.35 (e.g. av1 S uncovered 1982 / 1947 / 1925,
+excess 2243 / 2368 / 2543 at 1.2 / 1.35 / 1.5).
+
+| column | hem vs body hem row cm | hem S -> XL | width | uncovered px | excess px | shoulder top skin |
+|---|---|---|---|---|---|---|
+| sized (1.35) | -1.5..+11.8 | +6.3..+6.9 cm | seam 36.0-46.7 cm (floor holds on av2, av3, av5) | 987-9460 | 0-8343 | 793-1372 |
+| plan B | S -4.8..+2.4, XL +1.7..+8.9 | +6.5 cm (42.0-43.3 px) | f S 1.0 (av4 1.049), XL 1.0 (av3, av6), 1.061 (av2), 1.156 (av1, av5), 1.268 (av4); widened by up to 75 px | 1185-11044 | 923-11669 | 559-1055 (the adapt render's) |
+Fold max 0.0032 (sized), runtime 0.33-0.51 s per sized render.
+
+Remaining problems (sheet + 2x crops, SLEEVE_RATIO 1.35): a slanted skin strip on the outer deltoid between the
+garment's top edge and the sleeve on the plus avatars (av6 every size, smallest on XL; av3 S / M) and a sliver at the
+left shoulder top on av4 S and av5 S: the slope pair only acts at 50 % between the collar and the seam, the skin left
+is outside the seam point, where the body silhouette (deltoid) is wider than the floored seam; av1 and av5 got no
+slope pair (their aligned top edge is already above the body edge - 3 px) and their skin is unchanged; a little grey
+tank at the shoulder tops near the neck on av6 S / M; the sleeves still balloon on av5 every size and flare out like
+wings on av4 S / M (the cap makes the cuff wider, the sleeve body between the seam and the cuff stays a puff); the
+XL right cuff of av5 is ruffled with knobs; the knobs at the inner cuff remain on av6 S / M; the grey tank still
+shows inside the neckline on av2 and av5 (collar shift capped to 0, the hole polygon opens below neck_c). Plan B: on
+the widened XL (av1, av4, av5) the torso steps out under the sleeves at the armpit row and the sleeve bottoms are cut
+flat where the torso run starts (at that row the sleeve is part of the torso run and is scaled with it); the plan B
+shoulders and sleeves are the adapt render's (no size change there).
+Outputs (gitignored): `tools/warp-benchmark/out/sized_median_inset0_ratio1.35_rest1/`, `..._ratio1.2_rest1/`,
+`..._ratio1.5_rest1/`.
+
+### Sized render, round 31 (2026-11-27, benchmark, NOT production, no decision)
+Owner review of round 30: the sized path is better than plan B, the sleeves are bad (bell / wing shapes). Plan B is
+dropped from the runner.
+Cause (pairs dumped on av4 / av5 / av6, S and XL): the sized armpit target is the real-size aligned point, and the
+flat garment's armhole is deep: on av4 S it lands at y 388 against the body armpit row 323, next to cuff_in (195, 383),
+so the sleeve has no underside and fans out from the shoulder; and the cuffs were placed before the collar shift
+(neck_dy 12-16 px moved them down, off the arm centre line) and the shoulder rest.
+- `mls.tshirt_layer(sized_sleeve="r30" | "adapt")`, default "r30" (= round 30, pixel-identical; render_tryon never
+  passes it). "adapt" (`mls.sized_adapt_sleeves`), after the collar shift, the shoulder rest and the side floor:
+  armpit target as production adapt (body armpit row, underarm torso edge + SIDE_EASE, x floored); cuff_* / smid_* /
+  cuff_mid set again by `_cuffs_on_arm` from the FINAL shoulder targets: sleeve length = garment shoulder point -> cuff
+  middle x s along the arm direction, cuff width = min(real x s, arm x SLEEVE_MAX_ARM_RATIO 1.35); arm centre line,
+  perpendicular cuff, smid pairs, `_validate_fitted` crossing clamp, cuff_mid for variant C. Torso, shoulders
+  (round 30 rest + slope pair), collar, hem and side floor unchanged.
+- Ablation (prototype, av3-av6, S / XL): "adapt" without the armpit move (`mls.SIZED_SLEEVE_ARMPIT = False`) makes the
+  wings larger; the armpit move is what gives the sleeve its underside.
+Runner `run_sized.py` (`SLEEVE_VARIANT` r7 | C, `CROP_AVATARS`): columns current adapt | S M XL round 30 (production
+variant C) | S M XL round 31 | XL round 31 C; every size labelled with its verdict and rendered (a short-lived X
+placeholder for "mos emas" was removed again in round 32; the totals below have every cell).
+Metrics: arm_band_skin_px (figure px not covered, outward of the body armpit x, from the round 8b band top down to
+the cell's cuff line), cuff_wave_px (drawn sleeve end along the arm at 15 points across the cuff, max - min offset),
+gap / excess px, fold, cuff / arm ratio, sleeve length shoulder target -> cuff middle.
+Data #110 S / #111 M / #112 XL, 6 avatars, PPC=median, ratio 1.35.
+
+Totals over the 6 avatars (arm band skin L + R, cuff wave L + R):
+| column | arm band skin | cuff wave | shoulder top skin | gap | excess | max fold |
+|---|---|---|---|---|---|---|
+| round 30 S / M / XL | 3171 / 2445 / 1516 | 150 / 153 / 141 | 5756 / 5956 / 6577 | 27019 / 20832 / 15864 | 7506 / 11402 / 22048 | 0.0032 / 0.0023 / 0.0031 |
+| round 31 r7 S / M / XL | 5415 / 4634 / 3477 | 104 / 104 / 93 | 5159 / 5429 / 6105 | 32078 / 25607 / 20256 | 6163 / 8976 / 16608 | 0.0050 / 0.0058 / 0.0075 |
+| round 31 C S / M / XL | 1953 / 1383 / 710 | 74 / 71 / 62 | 5120 / 5406 / 6111 | 28667 / 22420 / 17584 | 5999 / 8557 / 15504 | 0.0057 / 0.0068 / 0.0084 |
+
+Per avatar, arm band skin round 30 -> round 31 C (S, XL): av1 349 -> 286, 98 -> 46; av2 433 -> 338, 214 -> 157;
+av3 643 -> 320, 362 -> 121; av4 288 -> 167, 16 -> 11; av5 212 -> 168, 28 -> 30; av6 1246 -> 674, 798 -> 345.
+Sleeve length: round 31 = 17.5-18.0 cm (S), 18.2-18.7 (M), 19.5-20.0 (XL) from the shoulder target, the same in r7
+and C (round 30 measured the same way on its own targets: 17.5-19.6 / 18.3-20.5 / 19.5-22.0, the collar shift made
+it longer). #110's chart sleeve_length 34.5 cm is not comparable: it matches centre back -> cuff (half the shoulder
+width 18 + 17.7 = 35.7), not shoulder seam -> cuff; #111 / #112 have no sleeve_length.
+Cuff / arm ratio unchanged (1.35 on av1, av2, av4, av5; av3 1.19-1.34, av6 1.17-1.32). Runtime 0.44-0.52 s.
+
+Reading: variant r7 is worse than round 30 (its smid_out sits on the arm centre + ease, not on the deltoid edge, so a
+slanted skin strip opens on the outer upper arm on every avatar); variant C (smid_out from the deltoid edge, cuff_mid)
+is better on every size: arm band skin -38 / -43 / -53 %, cuff wave -51 / -54 / -56 %, excess -20 / -25 / -30 %,
+shoulder top skin -11 / -9 / -7 %. Sleeves now hang along the arm on av4 / av5 (no wings), the knobs at the inner
+cuff are gone on av4 / av5 / av6 S.
+Remaining problems: gap +6 / +8 / +11 % (C): the armpit target on the body armpit row leaves a few uncovered px at the
+torso side under the sleeve (light grey tank / background slivers at the inner cuff on av5); a slight bulb at the
+sleeve end (the cuff at 1.35 x the arm, the mid-sleeve at 1.1); av6 still 286 / 59 px of deltoid skin on XL (674 on S);
+fold up to 0.0084 (round 30 0.0032), still < 1 %; the grey tank inside the neckline on av2 / av5 (round 30, unchanged).
+Outputs (gitignored): `tools/warp-benchmark/out/sized31_median_ratio1.35_r7/`, `..._C/` (sheet_sized.png,
+crop_sleeves_av4.png, crop_sleeves_av5.png, table_sized.md, results_sized.json).
+
+### Plan B sleeve split + hem clamp, round 32 (2026-11-27, benchmark, runner only, NOT production, no decision)
+Owner review of the round 30 sheet: every plan B cell with width x1.0 looks clean, every cell with a larger factor has
+broken sleeves, worse as the factor grows (av4 XL x1.268 worst): the torso width scaling is the only cause (from the
+armpit row the alpha run through the axis was scaled, and below the armpit the sleeve is part of that run). Owner
+2026-11-27: every size is rendered on every sheet, "mos emas" included (labelled, no fit gate; the round 31 X
+placeholders are removed).
+Runner `run_sized.py PLAN_B=1` (no engine change): columns current adapt | sized round 31 C S / M / XL | plan B S /
+M / XL (`compare_sized_planB.png`); `planB_sleeve_check.png`: per avatar, the 2x shoulders + sleeves of the x1.0 cell
+(av4 has none: the production adapt render, the same layer with factor 1) | its widest plan B cell in round 30 /
+split / overlay. Three plan B modes:
+- round 30 (before);
+- split (the approved plan): per row the torso between the body torso edges (`mls.torso_side_edges`, the arm/torso
+  boundary while the arm touches) is scaled around the axis, the px outward of them shifted by the distance that edge
+  moved. Fails: the sleeve spans the armpit row and the factor ramps in below it, so the sleeve part above the armpit
+  stays and the part below moves out by the full shift: the ramp skew = 2.5-30.6 px over the 20 ramp rows (L / R:
+  av1 XL 17.6 / 18.4, av4 M 13.9 / 13.7, av4 XL 30.6 / 30.0, av5 XL 19.8 / 18.8), the sleeve is torn at the
+  armpit row;
+- overlay: the sleeves (px outward of the body torso edges, rows above the lowest adapt cuff target +
+  `CUFF_MARGIN` 10) are cut out, the torso alone is widened around the axis, the sleeves are put back on top unchanged
+  (shift 0: the shoulders and sleeves are the adapt render's, as in round 30). Used in `compare_sized_planB.png`.
+Both fixed modes: hem clamp (below) and the vertical stretch starts below the sleeve bottom (max(chest target row,
+lowest cuff target + 10)), so the sleeves keep their rows.
+Hem (item 3): "hem cm" = (plan B hem row - the body hem-rule row) / body px per cm, the hem-rule row is where the
+production adapt render puts the hem (its hem targets, 0.0 cm on every avatar); negative = the real length puts the
+hem that much above it, shorter than production, the shorts' waistband / underwear shows. Rule: the plan B hem is never
+above the adapt hem; T-shirts have no length zone in `apps/sizing` (chest and shoulder only), so no size is "mos emas"
+for length and the clamp always applies. Clamped: av2 S -2.1 -> 0.0, M -0.1 -> 0.0; av3 S -4.8 -> 0.0, M -2.8 -> 0.0;
+av5 S -0.9 -> 0.0; av6 S -3.2 -> 0.0, M -1.2 -> 0.0; every other cell unchanged (+1.1 .. +8.9 cm).
+Sleeve shape diff = per side min over a constant dx of |x1.0 sleeve XOR cell sleeve shifted back by dx| (rows body
+shoulder - 10 .. sleeve bottom, outward of the torso edge; for round 30 / split the edge line moves with the torso
+edge), summed over L + R. Lost px = figure px from the chest row down covered by the adapt render and not by plan B.
+
+| avatar | size | verdict | factor | hem cm before -> after (adapt) | sleeve diff px round 30 / split / overlay | lost px round 30 / split / overlay |
+|---|---|---|---|---|---|---|
+| av1 | S | mos emas | 1.0 | +1.5 -> +1.5 (0.0) | - (x1.0) | 58 / 52 / 52 |
+| av1 | M | ok | 1.022 | +3.5 -> +3.5 | 306 / 197 / 26 | 51 / 17 / 17 |
+| av1 | XL | ok | 1.156 | +8.0 -> +8.0 | 1807 / 1364 / 210 | 0 / 0 / 0 |
+| av2 | S | mos emas | 1.0 | -2.1 -> 0.0 | - | 3145 / 0 / 0 |
+| av2 | M | mos emas | 1.0 | -0.1 -> 0.0 | - | 34 / 0 / 0 |
+| av2 | XL | ok | 1.061 | +4.4 -> +4.4 | 776 / 641 / 102 | 0 / 0 / 0 |
+| av3 | S | mos emas | 1.0 | -4.8 -> 0.0 | - | 8594 / 0 / 0 |
+| av3 | M | mos emas | 1.0 | -2.8 -> 0.0 | - | 4962 / 0 / 0 |
+| av3 | XL | mos emas | 1.0 | +1.7 -> +1.7 | - | 62 / 57 / 57 |
+| av4 | S | ok | 1.049 | +2.4 -> +2.4 | 767 / 563 / 56 | 0 / 0 / 0 |
+| av4 | M | ok | 1.122 | +4.4 -> +4.4 | 1893 / 1444 / 153 | 0 / 0 / 0 |
+| av4 | XL | katta | 1.268 | +8.9 -> +8.9 | 4167 / 3111 / 352 | 0 / 0 / 0 |
+| av5 | S | mos emas | 1.0 | -0.9 -> 0.0 | - | 1457 / 0 / 0 |
+| av5 | M | mos emas | 1.022 | +1.1 -> +1.1 | 210 / 181 / 32 | 0 / 0 / 0 |
+| av5 | XL | ok | 1.156 | +5.6 -> +5.6 | 1764 / 1241 / 245 | 0 / 0 / 0 |
+| av6 | S | mos emas | 1.0 | -3.2 -> 0.0 | - | 6426 / 0 / 0 |
+| av6 | M | mos emas | 1.0 | -1.2 -> 0.0 | - | 2444 / 0 / 0 |
+| av6 | XL | ok | 1.0 | +3.3 -> +3.3 | - | 759 / 759 / 759 |
+
+Sleeve diff, sum over the 8 widened cells: round 30 11690, split 8742 (-25 %), overlay 1176 (-90 %); overlay per
+cell 26-352 px (the widened torso showing under the arm between the sleeve and the torso, rows armpit .. sleeve
+bottom). Lost px after the clamp: 0 on every widened cell; 17-57 px on av1 S / M and av3 XL and 759 on av6 XL
+(x1.0, hem +3.3 cm: not the hem; the vertical stretch moves the side contour below the sleeves; also in round 30).
+Remaining (overlay): a small step where the widened torso comes out from under the sleeve's inner cuff corner (av4
+XL, av5 XL); the shoulders are not widened with the torso (adapt seam), so on x1.268 the sleeve sits on a torso
+wider than its own armhole.
+Outputs (gitignored): `tools/warp-benchmark/out/sized32_planB_median/` (compare_sized_planB.png,
+planB_sleeve_check.png, table_planB.md, results_planB.json).
+
+### Sized render, round 33: sleeve along the arm (2026-11-30, benchmark, NOT production; docs/09 #131)
+Owner 2026-11-30: the sized C path is chosen over plan B; the sleeves must change (puff / bell at the sleeve end);
+option 3 (redraw the sleeve along the arm, cuff perpendicular to the arm) with the REAL sleeve length.
+Cause of the puff: on the sized (keep_shape) path the sleeve is warped by the single MLS field (`sleeve_mode="mls"`),
+which only moves points: between the shoulder and the cuff targets the field bulges the sleeve.
+- `mls.tshirt_layer(sized_sleeve="arm")` (default "r30", pixel-identical; render_tryon never passes it; without
+  `sized_scale` it is ignored): the round 31 pairs (`sized_adapt_sleeves`: armpit on the body armpit row, cuffs on
+  the arm centre line, real length x s from the final shoulder target, width min(real x s, arm x 1.35)), then the
+  sleeve is redrawn by `tube_sleeves` with the production adapt tube config (`mls.SIZED_ARM_TUBE`: tube,
+  tube_arm finished, cuff hem, fringe drop, clip arm; docs/09 #105, #106, #113). No new geometry code: the tube is
+  a strip along the body sleeve axis (armhole -> cuff), cuff segment perpendicular to it.
+- Tests: `SizedScaleTests.test_sized_sleeve_arm_redraws_the_sleeve_along_the_arm` (same pairs as round 31, tube on
+  both sides, drawn cuff = tube cuff, perpendicular to the axis within 2 %, cuff middle at real length x s along the
+  arm, rtol 5 %), `test_sized_sleeve_arm_needs_sized_scale`.
+Runner `run_sized.py ARM=1` (run `sized33_arm_<PPC>_<VARIANT>`): columns current adapt | round 31 S M XL | round 33
+S M XL; crops round 31 | round 33. Gate "new holes vs r31": figure px covered by round 31 and not by round 33,
+excluding the hands overlay and the arm past the round 33 cuff line (arm side of `torso_side_edges` from the armpit
+row, armpit x above; the arm below a sleeve is never a hole, as round 14).
+Data #110 S / #111 M / #112 XL, 6 avatars, PPC=median, variant C.
+
+| column | arm band skin | cuff wave | shoulder top skin | gap | excess | max fold | runtime s | new holes vs r31 |
+|---|---|---|---|---|---|---|---|---|
+| round 31 C S / M / XL | 1953 / 1383 / 710 | 74 / 71 / 62 | 5120 / 5406 / 6111 | 28667 / 22420 / 17584 | 5999 / 8557 / 15504 | 0.0057 / 0.0068 / 0.0084 | 0.45-0.49 | - |
+| round 33 S / M / XL | 371 / 262 / 186 | 57 / 51 / 58 | 5064 / 5386 / 6108 | 27480 / 21732 / 17431 | 3942 / 5645 / 10739 | 0.0083 / 0.0091 / 0.0098 | 0.92-0.94 | 149 / 115 / 47 |
+
+Arm band skin -81 / -81 / -74 %, excess -34 / -34 / -31 %, gap -4 / -3 / -1 %. Per avatar (S, L + R): av1 286 -> 46,
+av2 338 -> 35, av3 320 -> 71, av4 167 -> 44, av5 168 -> 104, av6 674 -> 71 (av6 cuff wave 32 -> 9). Worse: av5 XL
+30 -> 37, cuff wave +1..+5 on av1 / av3; fold up to 0.0098 (< 1 %); runtime x2 (0.45 -> 0.93 s, the tube).
+Gate: 0-2 px on av1-av5; av6 147 / 115 / 42 px = a 1-3 px column on the arm/torso boundary itself (x 186-188 and
+416-419, rows 371-391, below the cuff line), arm skin against the torso fabric, not visible at 6x; round 31 covered
+it with the bulging sleeve. Cause: the tube clears the MLS sleeve px below its cuff outward of the body armhole line,
+and on av6 that line runs 1-3 px inside the torso edge there. **Owner 2026-11-30: accepted** (docs/09 #131; no change
+in `tube_sleeves`). Speed after docs/09 #132: 0.62-0.65 s per sized render.
+Other open: tiny light specks at the inner cuff corner (av5 crop), the cuff end of av3.
+Outputs (gitignored): `tools/warp-benchmark/out/sized33_arm_median_C/` (sheet_sized.png, crop_sleeves_av4.png,
+crop_sleeves_av5.png, table_sized.md, results_sized.json).
+
+### Shoulder lift, round 34b (2026-11-30, benchmark, NOT production)
+Problem: in the sized render the T-shirt's top edge between the collar and the body shoulder point sits 5-21 px
+below the figure's top edge (skin triangles on the shoulders, worst on own body 24). Nearly all of it is inside the
+shoulder point (outside it 0-11 px in total).
+Round 34 (removed): more slope pairs in `shoulder_rest` at 25 / 50 / 75 / 90 % (and 4 subsets). Gap only
+-10..-13 % (3570 -> 3103-3230), new holes 929-1746, collar box diff 59-82 k px, fold +541..+1597: the extra MLS
+pairs move the whole field.
+Round 34b: `mls.shoulder_lift` (keyword `tshirt_layer(sized_shoulder_lift="r34b")`, default "off" = pixel-identical)
+on the final layer: per column from the collar target (exclusive) out to the shoulder point + 10 px, when the figure
+top is 1..30 px above the garment top and the 12 px below it are solid, that band is stretched up to the figure top
+- 3 px (line smoothed, sigma 3 px). Only adds px. `run_shoulder34b.py` on #110-#113 x 6 avatars + body 24 (28 cells):
+gap 3223 -> 2 px (av3 #113 1 + 1), new holes 0, collar box diff 0, fold 15656 -> 15656; 0-136 columns raised per
+side, at most 17 px. Seen: the raised edge is slightly jagged on av3 (left) and av4 (right).
+
+### Sized render in production (2026-11-30; docs/09 #134)
+Round 33 is wired: `tasks._do_warp` -> `mls.sized_scale_for` -> `render_tryon(sized_scale=)` for every T-shirt with
+`sizes` (no setting). Same call as `run_sized.py ARM=1 SLEEVE_VARIANT=C`: 0 px on 18 / 18 (layer + final image).
+Fallbacks: tube skipped -> round 31 sleeves; no height -> as before + `sized_skipped`.
+
+### Speed, 2026-11-30 (production, pixel-identical; docs/09 #132)
+Team lead: renders are slow. Measured on the production path (render_tryon with the worker flags, 6 avatars x
+T-shirts 28 / 43 / 40 adapt, 45 keep_shape, pants 18 / 49, outfit 28 + 18, round 33 sized #111 = 48 cases):
+`tools/tryon_check/speed_check.py` (MODE=save | compare: final images bit-equal, median of 3 renders, the memo
+cleared before each timed render).
+- `mls_rigid_inverse`: every weighted sum as one product w @ A (identities sum w (p - p*).(q - q*) = sum w p.q -
+  W p*.q*, same for the cross product): 7-8x faster per solve, values within ~1e-11 px.
+- `tube_sleeves`: the strip triangles are drawn in order into one int32 label image and the maps filled once from
+  the per-triangle `cv2.getAffineTransform` matrices (was ~1600 Python iterations per sleeve).
+- `warp.memo`: `find_arms` and `mls.torso_side_edges` computed once per mask content + arguments (deep copies out).
+- Body uploads reuse one `u2net_human_seg` session per process (`apps.avatars.prep.body_session`; before, every
+  upload loaded the model: 0.3-0.9 s each).
+| case (mean of 6 avatars) | before s | after s |
+|---|---|---|
+| T-shirt adapt | 2.45 | 1.29 |
+| T-shirt + pants | 2.72 | 1.56 |
+| T-shirt keep_shape | 0.31 | 0.25 |
+| sized round 33 | 0.90 | 0.65 |
+| pants | 0.42 | 0.42 |
+Total 72.68 -> 42.9 s, 0 / 48 cases with a pixel diff.
+Round 12b last guard (the whole T-shirt layer rendered a second time with the landmark floor): ~0.53 s of the 1.29 s.
+`tshirt_layer(last_guard="full" | "fast" | "both" | "off")`, default "full" (= before; render_tryon never passes
+it). Measured on 48 adapt MLS renders: "full" patches 65 layer px in 19 renders (1-14 px each, the arm/torso crease
+below the armpit, a cuff corner, 3 single px near the collar); "off" = 1.288 -> 0.758 s median, the final images
+differ in those 19 renders by 25-422 px (2420 total, the finish pass spreads the 65 px); "fast" (the landmark floor
+MLS map remapped alone) is NOT usable: it patches 1227-6775 px the full guard never patches (arm below the cuff,
+neck opening). Sheet `tools/tryon_check/out/speed/guard_off.png` (5x: full | off | off + the lost px in red).
+**Owner 2026-11-30 (docs/09 #133): off in production.** After: T-shirt adapt 0.77 s, T-shirt + pants 1.01 s,
+keep_shape 0.23 s, sized round 33 0.62 s, pants 0.40 s (total 72.68 -> 29.89 s; the 15 / 48 cases that differ are
+exactly the guard renders). `speed_check.py` baseline saved again after this change.
+Worker: `--concurrency=$CELERY_CONCURRENCY` (default 4, was the CPU count 10) and `REMBG_PRELOAD=1` (each worker
+process loads the garment and body rembg models at start: a cold process paid 1.1-1.4 s on its first upload). Worker
+memory idle 0.44 GB -> 1.52 GB (4 processes with both models). rembg inference itself is unchanged (isnet-general-use
+2.4-3.3 s per garment; u2netp 0.5 s, silueta ~0.9 s: quality not compared yet). Frontend polls every 0.5 s for
+15 s, then 2 s (was 2 s).

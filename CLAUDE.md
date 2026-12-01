@@ -20,7 +20,7 @@ but the frontend must fully work too (React is required). The owner works and re
 - Stack: React + TypeScript, Django + DRF, PostgreSQL, Celery + Redis, Docker Compose, OpenCV + rembg.
   Auth: email + password only (no Google sign-in). Image model: **Nano Banana 2 (standard)** via the official Gemini API.
 - **Garment fit is per garment** (`fit_mode`: `adapt` default | `keep_shape`, docs/09 #93); `gender` female|male|unisex.
-  Garment real size is NOT entered. No tight/loose fit label. **keep_shape = MLS per-point k preset A** (docs/09 #96,
+  Garment real size = `Garment.sizes` (flat-lay cm, docs/09 #125, docs/11). No tight/loose fit label. **keep_shape = MLS per-point k preset A** (docs/09 #96,
   shoulder_* marked at the sleeve seam); wired only in the MLS engine (docs/09 #98). **MLS is the default T-shirt
   engine (`TRYON_WARP=mls`, docs/09 #105);** adapt T-shirts = sleeve C + tube + armpit r14 + side floor "mask" +
   garment hem + cuff hem + fringe drop (flags `TRYON_MLS_*`, docs/09 #105, #106); every T-shirt gets the r17
@@ -28,7 +28,8 @@ but the frontend must fully work too (React is required). The owner works and re
   over the pants (`TRYON_PANTS_TUCK`, docs/09 #109); `parts` = the MLS fallback, and warps keep_shape like adapt; pants use `warp_pants` (`rows`,
   `TRYON_PANTS_ENGINE`, docs/09 #116; `fit` = `warp_pants_fit`, #114); rows = the round 26 fit model (#120: block =
   body + 3 %, legs open to their own width, monotonic edges, `pants_edge`; #118 `fit_x` and round 25 removed).
-  **The hem rule is NOT decided.**
+  **The hem rule is NOT decided.** **A T-shirt with real sizes is drawn at its real size** (round 33 sized render,
+  `render_tryon(sized_scale=)`, no setting, any fit_mode, docs/09 #134); without sizes as above.
   Garment gender is enforced in try-on (#97): body `sex` is required at upload; mismatch -> 400 `GENDER_MISMATCH`.
 - **Model (avatar) path: gender only (docs/09 #124, 2026-11-23, owner).** The user picks Erkak/Ayol; the frontend selects that sex's
   `average` avatar (any avatar of that sex if none, else an inline error). No measurements are sent; `avatars/nearest/` stays in the
@@ -83,6 +84,7 @@ but the frontend must fully work too (React is required). The owner works and re
 | `docs/08-roadmap-and-testing.md` | P0/P1/P2, day plan, tests, definition of done |
 | `docs/09-open-questions.md` | Decisions log, proposed defaults, what is still open |
 | `docs/10-frontend-and-design.md` | Screen map, what comes from the backend, states the design does not show |
+| `docs/11-fit-check.md` | Garment real sizes, fit check, calibration |
 | `HANDOFF.md` | The one end-of-session handoff: git state, latest round, next step, open work, commands |
 | `design/` | UI reference: 12 desktop screens (`previews/*.png`, `artboards/*.dc.html`), `tokens.md` |
 | `docs/diagrams/` | UML activity diagrams (.puml source, .png/.svg rendered) |
@@ -116,8 +118,8 @@ for about 10 garments in case the network/API is slow.
 - Commands (fill in after scaffolding, keep README in sync): run, test, lint, seed avatars, migrate.
 
 ## Status and next step (READ THIS FIRST in a new session; keep it updated at the end of every step)
-**Latest handoff: `HANDOFF.md` (repo root, 2026-11-19; the only handoff file, the old NEXT_STEPS.md and
-docs/11 were removed): state, round 25 result, next step, open work. Read it first. History: docs/06, docs/09 (last #118).**
+**Latest handoff: `HANDOFF.md` (repo root, 2026-11-30; the only handoff file, the old NEXT_STEPS.md and
+docs/11-session-handoff.md were removed): state, next step, open work. Read it first. History: docs/06, docs/09 (last #133).**
 Last updated: 2026-11-16. The first task (summary + plan) is done. The owner approved the 10-step plan below.
 Work it top to bottom, one step per turn, and tick the box when a step is done and tested.
 
@@ -289,6 +291,17 @@ Work it top to bottom, one step per turn, and tick the box when a step is done a
       **2026-11-20 keep_shape collar (docs/09 #121, docs/06 "keep_shape decision"):** keep_shape T-shirts move down
       so the collar line sits at neck + 0.25 x (shoulder - neck), shoulders bound to the body's shoulder row
       (`keep_neck_pairs`, no setting). #44 dy 24-34, neck covered 1377-2868 -> 13-293 px. `run_neck27.py`. 418 backend tests.
+      **2026-11-30 (docs/09 #131, round 33, NOT production):** owner chose sized C; sleeves redrawn along the arm
+      (`mls.tshirt_layer(sized_sleeve="arm")` = round 31 pairs + the adapt tube), real sleeve length. Arm skin
+      -74..-81 %; gate open on av6 (1-3 px column at the arm/torso boundary). `run_sized.py ARM=1`.
+      **2026-11-30 speed (docs/09 #132, docs/06 "Speed"):** pixel-identical (48 / 48): T-shirt adapt 2.45 -> 1.29 s;
+      worker concurrency 4 + rembg preload; polling 0.5 s. #133: last guard off in production (T-shirt adapt 0.77 s).
+      Open: rembg model (`tools/rembg_compare/run.py`).
+      **2026-11-30 (docs/09 #134): sized render in production** for every T-shirt with sizes (no setting):
+      production = benchmark 0 px (18 / 18), others unchanged (0 / 48); `sized_skipped` without height;
+      `tools/tryon_check/sized_sheet.py`. 573 backend tests.
+      **2026-11-30 (docs/09 #135, docs/06 "Shoulder lift, round 34b"):** collar unchanged (owner). Round 34 removed;
+      round 34b `mls.shoulder_lift` (benchmark, default off): shoulder gap 3223 -> 2 px, new holes 0. Owner to review.
 - [ ] 9. Test suite (list in Conventions), demo mode, README commands verified.
       **2026-11-10:** demo mode done (docs/09 #58, README "Demo mode"; 18 results: 1 T-shirt + 1 pants x 6 avatars).
       README rewritten (run, demo, architecture, known limits). 123 backend tests, tsc, 35 vitest pass.

@@ -129,6 +129,12 @@ and recomputed when staff save the avatar landmarks (unless the request sets it)
   `sizes` fully replace the stored ones, `stretch` omitted = unchanged; any garment incl. catalog / demo ones (owner
   null). One invalid entry -> nothing is written and every error is listed. Prints before / after per garment. The
   file must be inside the container: `docker compose cp sizes.json backend:/tmp/sizes.json`.
+- **Clone with other sizes:** `manage.py clone_garment --id <id> --sizes '<json>' [--name "..."] [--stretch
+  true|false] [--dry-run]` makes a NEW garment (own copy of the cleaned image file, so deleting either keeps the
+  other's image) with the same landmarks, type, fit_mode, gender, visibility, status and owner (catalog stays
+  catalog); sizes validated like `set_garment_sizes` (invalid -> nothing created); stretch copied unless given; name
+  default "<source name> (copy)"; never copies original_image or outfits. Prints the new id. For the matrix: one
+  photo, several size variants.
 - **Matrix report:** `tools/fit_check/run.sh [cases.json]` (runs `tools/fit_check/matrix.py` in the backend
   container, read-only; logic in `apps/tryon_engine/fit_report.py`, which uses only `fit_gate`). Rows = garments with
   complete sizes, columns = the avatars, a cell only for a matching gender (docs/09 #97); body sizes = the avatar's

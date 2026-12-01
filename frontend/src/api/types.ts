@@ -388,6 +388,11 @@ export interface TshirtConfig {
   keep_neck_dy?: number
   /** Tube sleeves (docs/09 #113): present ("arm") when the tube was clipped on the arm/torso boundary. */
   tube_clip?: 'arm'
+  /** docs/09 #134: present when the T-shirt was drawn at its real size (garment sizes x body height; fit_mode is then
+   *  "keep_shape"). sleeve "arm" = round 33, "adapt" = round 31 after a tube_fallback. */
+  sized?: { scale: number; sleeve: 'arm' | 'adapt' }
+  /** docs/09 #133: "off" = the side floor's last guard is skipped (adapt T-shirts with side_floor "mask"). */
+  last_guard?: 'off'
   /** MLS sleeve variant; null for keep_shape. */
   sleeve?: 'r7' | 'A' | 'B' | 'C' | null
   /** Tube sleeves; false after a tube_fallback. */
@@ -408,7 +413,7 @@ export interface TryOnJobResult {
   outfit_id: number
   /** The T-shirt engine actually used. */
   engine: 'parts' | 'mls'
-  /** e.g. "mls_fallback", "neck_hole_invalid", "tube_fallback" (messages: locale TRYON_QUALITY). */
+  /** e.g. "mls_fallback", "neck_hole_invalid", "tube_fallback", "sized_skipped" (messages: locale TRYON_QUALITY). */
   quality_warnings: string[]
   /** Debug (docs/09 #102): per garment id, whether the owner's neckline polygon was used. */
   neck_hole: Record<string, boolean>

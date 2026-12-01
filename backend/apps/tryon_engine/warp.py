@@ -13,8 +13,30 @@ Design rules (fixes of the day-1 version, see docs/06):
   copied back from the base image after compositing.
 - Warnings report DISTORTION (horizontal scale / vertical scale of one segment), not plain width change.
 """
+import copy
+import hashlib
+import json
+from collections import OrderedDict
+
 import numpy as np
 import cv2
+
+_MEMO = OrderedDict()  # speed (2026-11-30): pure figure-mask analyses repeated within one render
+_MEMO_SIZE = 64
+
+
+def memo(name, mask, extra, compute):
+    """compute() once per (name, mask content, extra); every caller gets its own deep copy (no shared state)."""
+    m = np.ascontiguousarray(mask)
+    key = (name, m.shape, m.dtype.str, hashlib.blake2b(m.tobytes(), digest_size=16).digest(),
+           json.dumps(extra, sort_keys=True, default=str))
+    if key not in _MEMO:
+        _MEMO[key] = compute()
+        if len(_MEMO) > _MEMO_SIZE:
+            _MEMO.popitem(last=False)
+    else:
+        _MEMO.move_to_end(key)
+    return copy.deepcopy(_MEMO[key])
 
 DISTORT_LIMIT = 1.4  # h/v scale ratio of one segment beyond which prints look squashed or stretched
 SLEEVE_MAX_ARM = 0.5  # short sleeves end at most half way down the arm (shoulder -> fingertips)
@@ -197,6 +219,11 @@ def outer_edge_line(mask: np.ndarray, side: str, y0: float, y1: float):
 
 
 def find_arms(mask: np.ndarray, lm: dict) -> dict:
+    """_find_arms, memoised per mask content + landmarks (speed, 2026-11-30; same result)."""
+    return memo("find_arms", mask, lm, lambda: _find_arms(mask, lm))
+
+
+def _find_arms(mask: np.ndarray, lm: dict) -> dict:
     """Per side: {"rows": [(y, l, r)], "slope": dx/dy of the arm axis, "end_y"} or None if not separated.
 
     Below the armpit an arm is the outermost run on its side of the body axis that does not contain the axis,
@@ -2119,6 +2146,7 @@ def _mls_adapt_kwargs(cfg: dict) -> dict:
     kw = {}
     if cfg["side_floor"] == "mask":
         kw.update(side_floor=True, side_floor_mode="mask")
+        kw["last_guard"] = "off"  # docs/09 #133: the round 12b last guard (a second full layer render) is skipped
     if cfg["tube"]:
         kw.update(sleeve_mode="tube", tube_arm="finished")
     if cfg["armpit"] == "r14":
@@ -2279,7 +2307,8 @@ def render_tryon(base: np.ndarray, body_lm: dict, garments: list, H: int = 1200,
                  mls_armpit: str = "off", mls_hem: str = "mls", mls_cuff: str = "chord", mls_fringe: str = "keep",
                  finish: str = "r60", finish_pants: bool = False, pants_tuck: bool = False,
                  mls_keep_scale: str = "shoulder", mls_tube_clip: str = "armhole", pants_engine: str = "rows",
-                 drape_body_margin: float | None = None, mls_keep_neck: bool = True, pants_leg: str = "r26"):
+                 drape_body_margin: float | None = None, mls_keep_neck: bool = True, pants_leg: str = "r26",
+                 sized_scale: float | None = None):
     """base: BGR/BGRA image; garments: [(type, BGRA image, landmarks)]. Layers, bottom to top (LAYER_ORDER):
     avatar -> pants (from their own waist row down) -> the T-shirt: torso + rigid sleeves (each pixel from exactly
     one piece, sleeves clipped below the torso's shoulder slope line), halo removed once on the outer contour of
@@ -2351,6 +2380,11 @@ def render_tryon(base: np.ndarray, body_lm: dict, garments: list, H: int = 1200,
     mls_keep_neck (docs/09 #121, no setting: the default True is production): keep_shape MLS T-shirts move down so the
     collar line sits on the regular T-shirts' row, shoulders bound to the body (mls.keep_neck_pairs);
     `tshirt_config.keep_neck_dy`. False = before #121 (only the frozen regression fixtures use it).
+    sized_scale (docs/09 #134, no setting: the caller passes it for every T-shirt with real sizes,
+    mls.sized_scale_for): MLS only; the T-shirt is drawn at its real size whatever its fit_mode (the keep_shape MLS
+    path + sized_scale, sized_sleeve="arm": round 33, the benchmark run_sized ARM=1); `tshirt_config.fit_mode` is
+    then "keep_shape" and `tshirt_config.sized` = {scale, sleeve}. When the tube skips a side the T-shirt is rendered
+    again with sized_sleeve="adapt" (round 31) and "tube_fallback"; sized.sleeve is then "adapt". None = before #134.
 
     Returns (BGR uint8 HxWx3 on white, warnings: [str], debug: dict).
     """
@@ -2362,7 +2396,10 @@ def render_tryon(base: np.ndarray, body_lm: dict, garments: list, H: int = 1200,
             or mls_cuff not in ("hem", "chord") or mls_fringe not in ("drop", "keep"):
         raise ValueError(f"unknown MLS T-shirt option: {mls_side_floor!r}, {mls_armpit!r}, {mls_hem!r}, "
                          f"{mls_cuff!r}, {mls_fringe!r}")
-    fit_modes = fit_modes or {}
+    fit_modes = dict(fit_modes or {})
+    sized = sized_scale is not None and warp_engine == "mls" and any(t == "tshirt" for t, _, _ in garments)
+    if sized:  # docs/09 #134: the sized render runs on the keep_shape MLS path
+        fit_modes["tshirt"] = "keep_shape"
     base = cv2.resize(_bgra(base), (W, H))
     mask = figure_mask(base)
     canvas = base.copy()  # base alpha kept as is: forcing 255 inside the mask showed a grey halo at soft edges
@@ -2395,16 +2432,30 @@ def render_tryon(base: np.ndarray, body_lm: dict, garments: list, H: int = 1200,
             cfg.update(sleeve=mls_sleeve, tube=bool(mls_tube), side_floor=mls_side_floor, hem=mls_hem,
                        armpit=mls_armpit if mls_tube and mls_side_floor == "mask" else "off",
                        cuff=mls_cuff if mls_tube else "chord", fringe=mls_fringe if mls_tube else "keep")
+            if mls_side_floor == "mask":  # docs/09 #133
+                cfg["last_guard"] = "off"
             adapt_kw = _mls_adapt_kwargs(cfg)
             if cfg["tube"] and mls_tube_clip != "armhole":  # docs/09 #113
                 adapt_kw["tube_clip"] = mls_tube_clip
                 cfg["tube_clip"] = mls_tube_clip
+        if sized:  # docs/09 #134: round 33 (base / source: the tank cap on admin avatars, round 29)
+            cfg["sized"] = {"scale": round(float(sized_scale), 4), "sleeve": "arm"}
+            adapt_kw = {**adapt_kw, "sized_scale": float(sized_scale), "sized_sleeve": "arm", "base": base,
+                        "source": source}
         try:
             mls_layer, mls_info = mls_engine.tshirt_layer(
                 *by_type["tshirt"], body_lm, mask, fit, H, W,
                 (hem_hip_fraction, hem_crotch_margin), sleeve_variant=mls_sleeve, **adapt_kw, **hole_kw)
             skipped = [s for s, r in (mls_info.get("tube") or {}).items() if isinstance(r, dict) and "skipped" in r]
-            if skipped:  # the tube could not be built on a side: the whole T-shirt with MLS sleeves
+            if skipped and sized:  # docs/09 #134: the sized T-shirt with the round 31 sleeves
+                cfg["sized"]["sleeve"] = "adapt"
+                info["quality_warnings"].append("tube_fallback")
+                warnings.append(f"tshirt: sized tube fallback to round 31 sleeves ({', '.join(skipped)}: "
+                                f"{mls_info['tube'][skipped[0]]['skipped']})")
+                mls_layer, mls_info = mls_engine.tshirt_layer(
+                    *by_type["tshirt"], body_lm, mask, fit, H, W, (hem_hip_fraction, hem_crotch_margin),
+                    sleeve_variant=mls_sleeve, **{**adapt_kw, "sized_sleeve": "adapt"}, **hole_kw)
+            elif skipped:  # the tube could not be built on a side: the whole T-shirt with MLS sleeves
                 cfg.update(tube=False, armpit="off", cuff="chord", fringe="keep")
                 info["quality_warnings"].append("tube_fallback")
                 warnings.append(f"tshirt: tube fallback to MLS sleeves ({', '.join(skipped)}: "
