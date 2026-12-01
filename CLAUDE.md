@@ -31,7 +31,7 @@ but the frontend must fully work too (React is required). The owner works and re
   `TRYON_PANTS_ENGINE`, docs/09 #116; `fit` = `warp_pants_fit`, #114); rows = the round 26 fit model (#120: block =
   body + 3 %, legs open to their own width, monotonic edges, `pants_edge`; #118 `fit_x` and round 25 removed).
   **The hem rule is NOT decided.** **A T-shirt with real sizes is drawn at its real size** (round 33 sized render,
-  `render_tryon(sized_scale=)`, no setting, any fit_mode, docs/09 #134; shoulder lift r34b, #136); without sizes as above.
+  `render_tryon(sized_scale=)`, no setting, any fit_mode, docs/09 #134; shoulder lift r34d, #136, #137); without sizes as above.
   Garment gender is enforced in try-on (#97): body `sex` is required at upload; mismatch -> 400 `GENDER_MISMATCH`.
 - **Model (avatar) path: gender only (docs/09 #124, 2026-11-23, owner).** The user picks Erkak/Ayol; the frontend selects that sex's
   `average` avatar (any avatar of that sex if none, else an inline error). No measurements are sent; `avatars/nearest/` stays in the
@@ -123,7 +123,7 @@ for about 10 garments in case the network/API is slow.
 ## Status and next step (READ THIS FIRST in a new session)
 **Latest handoff: `HANDOFF.md` (repo root, the only handoff file): state, next step, open work. Read it first.**
 Per-step history: `docs/12-status-log.md` (add a dated line under the step at the end of every step; tick the box
-here when a step is done and tested). Decisions: docs/09 (last #136); engine rounds: docs/06.
+here when a step is done and tested). Decisions: docs/09 (last #137); engine rounds: docs/06.
 The owner approved this 10-step plan (2026-11-16). Work it top to bottom, one step per turn.
 
 - [ ] 1. Day-1 experiment (real avatars, sleeves, per-leg pants). Left: staff landmark editor.

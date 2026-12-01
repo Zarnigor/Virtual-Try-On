@@ -189,6 +189,8 @@ Work it top to bottom, one step per turn, and tick the box when a step is done a
       round 34b `mls.shoulder_lift` (benchmark, default off): shoulder gap 3223 -> 2 px, new holes 0. Owner to review.
       **2026-12-01 (docs/09 #136):** round 34b in production for the sized render (no setting); prod = bench 0 px
       (18 / 18). Local `.env`: `FIT_CHECK_ENABLED=1`.
+      **2026-12-01 (docs/09 #137):** round 34d replaces 34b (one smoothed shoulder line): saw teeth 371 -> 170,
+      new holes 0. `run_shoulder34c.py`.
 - [ ] 9. Test suite (list in Conventions), demo mode, README commands verified.
       **2026-11-10:** demo mode done (docs/09 #58, README "Demo mode"; 18 results: 1 T-shirt + 1 pants x 6 avatars).
       README rewritten (run, demo, architecture, known limits). 123 backend tests, tsc, 35 vitest pass.

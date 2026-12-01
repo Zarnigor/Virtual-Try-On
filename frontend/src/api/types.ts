@@ -390,7 +390,7 @@ export interface TshirtConfig {
   tube_clip?: 'arm'
   /** docs/09 #134: present when the T-shirt was drawn at its real size (garment sizes x body height; fit_mode is then
    *  "keep_shape"). sleeve "arm" = round 33, "adapt" = round 31 after a tube_fallback. */
-  sized?: { scale: number; sleeve: 'arm' | 'adapt'; shoulder_lift?: 'r34b' }  // shoulder_lift: docs/09 #136
+  sized?: { scale: number; sleeve: 'arm' | 'adapt'; shoulder_lift?: 'r34d' }  // shoulder_lift: docs/09 #136, #137
   /** docs/09 #133: "off" = the side floor's last guard is skipped (adapt T-shirts with side_floor "mask"). */
   last_guard?: 'off'
   /** MLS sleeve variant; null for keep_shape. */

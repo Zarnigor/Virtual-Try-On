@@ -874,3 +874,12 @@ _(none blocking P0)_
     accepted as is (no smoothing). Gate: production = benchmark with r34b 0 px (18 / 18, `prod_vs_bench.py`).
     Same day (owner): `FIT_CHECK_ENABLED=1` in the local `.env` (the default in `.env.example` / docker-compose
     stays 0): try-on now refuses garments without sizes (`GARMENT_SIZE_MISSING`).
+137. **2026-12-01: round 34d replaces 34b in production** (owner: "av3 va av4 dagi notekis chetni silliqla", then
+    "r34d ni productionga ula"). 34b lifted only columns 1..30 px below the figure, so the edge alternated 1-3 px
+    where the gap flipped between 0 and 1 (saw edge, av3 left). r34d raises every column of the zone to ONE line =
+    the figure top - 3 px smoothed (sigma 3), at least 1 px above the figure; columns already above it keep their
+    own top. `render_tryon` passes `sized_shoulder_lift="r34d"`, `tshirt_config.sized.shoulder_lift: r34d`.
+    #110-#113 x 6 avatars + body 24: saw teeth 371 -> 170 (av3 #113 20 / 8 -> 2 / 0, av3 #110 22 / 16 -> 2 / 0),
+    new holes 0, collar box diff 0, shoulder gap 2 -> 0 px; 4 cells +1 tooth. av4 / av5 edges are the garment's own
+    (34b raised almost nothing there). r34c (gap 0 also lifted, 371 -> 319, some cells worse) removed.
+    `tools/warp-benchmark/run_shoulder34c.py` (VARIANT=r34d), out `tools/warp-benchmark/out/shoulder34c_r34d/`.

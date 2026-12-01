@@ -77,7 +77,7 @@ class RenderTryonSizedTests(SimpleTestCase):
         self.assertEqual(first.kwargs["sized_sleeve"], "arm")
         self.assertEqual(first.kwargs["source"], "avatar")
         self.assertEqual(first.kwargs["base"].shape, (1200, 600, 4))
-        self.assertEqual(first.kwargs["sized_shoulder_lift"], "r34b")  # docs/09 #136
+        self.assertEqual(first.kwargs["sized_shoulder_lift"], "r34d")  # docs/09 #136, #137
         self.assertEqual(dbg["tshirt_config"]["fit_mode"], "keep_shape")
 
     def test_tube_skip_falls_back_to_round_31(self):
@@ -85,8 +85,8 @@ class RenderTryonSizedTests(SimpleTestCase):
         self.assertEqual(len(layer.call_args_list), 2)
         self.assertEqual(layer.call_args_list[1].kwargs["sized_sleeve"], "adapt")
         self.assertEqual(layer.call_args_list[1].kwargs["sized_scale"], 0.4)
-        self.assertEqual(dbg["tshirt_config"]["sized"], {"scale": 0.4, "sleeve": "adapt", "shoulder_lift": "r34b"})
-        self.assertEqual(layer.call_args_list[1].kwargs["sized_shoulder_lift"], "r34b")
+        self.assertEqual(dbg["tshirt_config"]["sized"], {"scale": 0.4, "sleeve": "adapt", "shoulder_lift": "r34d"})
+        self.assertEqual(layer.call_args_list[1].kwargs["sized_shoulder_lift"], "r34d")
         self.assertIn("tube_fallback", dbg["quality_warnings"])
 
     def test_none_is_the_old_call(self):
@@ -131,7 +131,7 @@ class SizedTaskTests(MediaTestCase):
         outfit, gid = self._outfit(SIZES)
         scale, report = self._warp(outfit)
         self.assertIsNotNone(scale)
-        self.assertEqual(report["tshirt_config"][gid]["sized"], {"scale": round(scale, 4), "sleeve": "arm", "shoulder_lift": "r34b"})
+        self.assertEqual(report["tshirt_config"][gid]["sized"], {"scale": round(scale, 4), "sleeve": "arm", "shoulder_lift": "r34d"})
         self.assertEqual(report["tshirt_config"][gid]["fit_mode"], "keep_shape")
         self.assertNotIn("sized_skipped", report["quality_warnings"])
 

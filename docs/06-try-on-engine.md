@@ -2208,7 +2208,7 @@ Other open: tiny light specks at the inner cuff corner (av5 crop), the cuff end 
 Outputs (gitignored): `tools/warp-benchmark/out/sized33_arm_median_C/` (sheet_sized.png, crop_sleeves_av4.png,
 crop_sleeves_av5.png, table_sized.md, results_sized.json).
 
-### Shoulder lift, round 34b (2026-11-30; in production since docs/09 #136, sized render only)
+### Shoulder lift, round 34b (2026-11-30; production #136, replaced by round 34d, #137)
 Problem: in the sized render the T-shirt's top edge between the collar and the body shoulder point sits 5-21 px
 below the figure's top edge (skin triangles on the shoulders, worst on own body 24). Nearly all of it is inside the
 shoulder point (outside it 0-11 px in total).
@@ -2221,6 +2221,16 @@ top is 1..30 px above the garment top and the 12 px below it are solid, that ban
 - 3 px (line smoothed, sigma 3 px). Only adds px. `run_shoulder34b.py` on #110-#113 x 6 avatars + body 24 (28 cells):
 gap 3223 -> 2 px (av3 #113 1 + 1), new holes 0, collar box diff 0, fold 15656 -> 15656; 0-136 columns raised per
 side, at most 17 px. Seen: the raised edge is slightly jagged on av3 (left) and av4 (right).
+
+### Shoulder lift, rounds 34c / 34d (2026-12-01; r34d in production, docs/09 #137)
+Problem: the 34b edge alternates 1-3 px (saw teeth) where the garment top flips between level with the figure (not
+lifted) and 1 px below it (lifted to figure - 3 px): av3 #113 left 251, 250, 251, 249, 250 ... Round 34c: also lift
+gap 0 columns: teeth 371 -> 319 but av6 #110 8 -> 13 / 1 -> 12 (new steps where a neighbour fails the band test);
+removed. Round 34d (`mls.shoulder_lift(mode="r34d")`, `_lift_r34d`): one line per side = the figure top - 3 px,
+gaps interpolated, Gaussian sigma 3, at least 1 px above the figure; a column whose solid top lies below the line
+(by <= 33 px) is stretched up to it (same band stretch as 34b), the others keep their top. Teeth = columns where the
+second difference of the top edge is > 1 px (shoulder point - 12 px to the collar target). #110-#113 x 6 avatars +
+body 24: teeth 371 -> 170, new holes 0, collar box diff 0, fold unchanged, gap 2 -> 0. `run_shoulder34c.py`.
 
 ### Sized render in production (2026-11-30; docs/09 #134)
 Round 33 is wired: `tasks._do_warp` -> `mls.sized_scale_for` -> `render_tryon(sized_scale=)` for every T-shirt with
