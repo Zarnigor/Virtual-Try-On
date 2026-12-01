@@ -328,6 +328,13 @@ SHOULDER_SEAM_INSET = 0.0  # px: round 29, the real seam never inside the body s
 SLEEVE_MAX_ARM_RATIO = 1.35  # round 30: sized cuff width <= the arm width x this (the bell-shaped sleeve ends)
 SHOULDER_SLOPE_LIFT = 3.0  # px: round 30, the shoulder-slope target sits this far above the body's top edge
 SHOULDER_SLOPE_T = 0.5  # round 30: the slope point, between the collar edge (0) and the shoulder point (1)
+# round 34b (keyword tshirt_layer(sized_shoulder_lift=)): the top edge between the collar and the shoulder point is
+# raised column by column onto the body's shoulder curve after the warp (shoulder_lift)
+SHOULDER_LIFTS = ("off", "r34b")
+SHOULDER_LIFT_MAX = 30  # px: a column is raised only when the figure top is 1..this many px above the garment top
+SHOULDER_LIFT_BAND = 12  # px: the garment's top band that is stretched up (must be solid fabric)
+SHOULDER_LIFT_OUT = 10  # px: the zone runs this far outward of the body shoulder point
+SHOULDER_LIFT_SIGMA = 3.0  # px: the new top line is smoothed across the columns
 
 
 def avatar_top_edge(base, mask, blm):
@@ -385,6 +392,63 @@ def shoulder_rest(pairs, glm, blm, mask, alpha, s, dy):
         if py > ty:  # the real-size top edge would sit below the body's shoulder slope
             pairs["shoulder_slope" + sx] = (q, (px, ty), 1.0)
             out["slope_pairs"].append("shoulder_slope" + sx)
+    return out
+
+
+def shoulder_lift(layer, mask, blm, pairs):
+    """Round 34b (sized render), in place on the final layer: per column from the collar target (neck_l / neck_r,
+    exclusive) out to the body shoulder point + SHOULDER_LIFT_OUT, when the figure's top edge (from neck.y down) is
+    1..SHOULDER_LIFT_MAX px above the garment's top edge (alpha >= 128) and the SHOULDER_LIFT_BAND rows below that
+    edge are solid fabric, the band is stretched up so the garment starts SHOULDER_SLOPE_LIFT px above the figure
+    (the new top line smoothed across the columns, never lower than the garment's own top). Only adds px: nothing is
+    uncovered; the collar columns are not touched. Returns {"lift_cols": n, "lift_px": px added, "lift_max": px}."""
+    H, W = mask.shape
+    ny = max(int(round(_f(blm["neck"]["y"]))), 0)
+    y_end = min(int(round(_f(blm["shoulder"]["y"]))) + 120, H)
+    a = layer[:, :, 3]
+    out = {"lift_cols": 0, "lift_px": 0, "lift_max": 0}
+    for side, sgn in (("left", -1), ("right", 1)):
+        nx = _f(pairs["neck_" + side[0]][1][0])
+        shx = _f(blm["shoulder"][f"{side}_x"]) + sgn * SHOULDER_LIFT_OUT
+        xs = np.arange(int(np.floor(nx)) + 1, int(np.ceil(shx)) + 1) if sgn > 0 else \
+            np.arange(int(np.ceil(shx)), int(np.floor(nx)))  # left: x < floor(nx), the collar column excluded
+        xs = xs[(xs >= 0) & (xs < W)]
+        if not len(xs):
+            continue
+        gt = np.full(len(xs), -1)
+        target = np.full(len(xs), np.nan)
+        for i, x in enumerate(xs):
+            g = np.nonzero(a[ny:y_end, x] >= 128)[0]
+            f = np.nonzero(mask[ny:y_end, x])[0]
+            if not len(g) or not len(f):
+                continue
+            gt[i] = ny + int(g[0])
+            gap = gt[i] - (ny + int(f[0]))
+            band = a[gt[i]:gt[i] + SHOULDER_LIFT_BAND, x]
+            if 1 <= gap <= SHOULDER_LIFT_MAX and len(band) == SHOULDER_LIFT_BAND and (band >= 128).all():
+                target[i] = ny + int(f[0]) - SHOULDER_SLOPE_LIFT
+        ok = ~np.isnan(target)
+        if not ok.any():
+            continue
+        line = np.where(ok, target, gt).astype(np.float64)
+        line = cv2.GaussianBlur(line.reshape(1, -1), (0, 0), SHOULDER_LIFT_SIGMA, borderType=cv2.BORDER_REPLICATE)[0]
+        for i, x in enumerate(xs):
+            if not ok[i]:
+                continue
+            top = max(int(np.ceil(max(line[i], target[i]))), 0)  # smoothed, at most SHOULDER_SLOPE_LIFT above the figure
+            if top >= gt[i]:
+                continue
+            g0, k = gt[i], SHOULDER_LIFT_BAND
+            ys = np.arange(top, g0 + k)
+            src = g0 + (ys - top) * (k - 1) / max(g0 + k - 1 - top, 1)
+            lo = np.floor(src).astype(int)
+            hi = np.minimum(lo + 1, g0 + k - 1)
+            t = (src - lo)[:, None]
+            col = layer[:, x].astype(np.float64)
+            layer[top:g0 + k, x] = np.clip(np.rint(col[lo] * (1 - t) + col[hi] * t), 0, 255).astype(np.uint8)
+            out["lift_cols"] += 1
+            out["lift_px"] += int(g0 - top)
+            out["lift_max"] = max(out["lift_max"], int(g0 - top))
     return out
 
 
@@ -2214,7 +2278,8 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
                  tube_arm="r11", hem_c_pair=False, armpit_mode="off", cuff_mode="chord", tube_fringe="keep",
                  keep_scale="shoulder", tube_clip="armhole", keep_neck=False, sized_scale=None,
                  sized_seam_inset=SHOULDER_SEAM_INSET, sized_sleeve_ratio=SLEEVE_MAX_ARM_RATIO,
-                 sized_shoulder_rest=True, sized_sleeve="r30", last_guard="full"):
+                 sized_shoulder_rest=True, sized_sleeve="r30", last_guard="full",
+                 sized_shoulder_lift="off"):
     """(BGRA layer HxW, info {engine, pairs, rejected, s, neck_opening?, sleeve_hems, runtime, map?}).
     keep_scale (keep_shape only, docs/09 #112): "shoulder" = the scale before #112 | "fit" = keep_shape_scale.
     keep_neck (keep_shape only, docs/09 #121; render_tryon always passes True, the default here is the old output
@@ -2249,6 +2314,8 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
         raise ValueError(f"unknown tube fringe: {tube_fringe!r}")
     if sized_sleeve not in SIZED_SLEEVES:
         raise ValueError(f"unknown sized sleeve: {sized_sleeve!r}")
+    if sized_shoulder_lift not in SHOULDER_LIFTS:
+        raise ValueError(f"unknown shoulder lift: {sized_shoulder_lift!r}")
     if last_guard not in LAST_GUARDS:
         raise ValueError(f"unknown last guard: {last_guard!r}")
     if fit_mode == "keep_shape":  # armpit modes: adapt only (rounds 13c / 14 benchmark), a no-op in keep_shape
@@ -2585,6 +2652,8 @@ def tshirt_layer(garment_img, glm, body_lm, mask, fit_mode="adapt", H=1200, W=60
     if neck_dy is not None:
         info["keep_neck_dy"] = neck_dy
     if sized_info is not None:
+        if sized_shoulder_lift == "r34b":  # round 34b: the top edge on the body's shoulder curve (adds px only)
+            sized_info.update(shoulder_lift(layer, mask, body_lm, pairs))
         info["sized"] = sized_info
     info["runtime"] = time.perf_counter() - t0
     return layer, info

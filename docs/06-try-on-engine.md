@@ -2207,6 +2207,20 @@ Other open: tiny light specks at the inner cuff corner (av5 crop), the cuff end 
 Outputs (gitignored): `tools/warp-benchmark/out/sized33_arm_median_C/` (sheet_sized.png, crop_sleeves_av4.png,
 crop_sleeves_av5.png, table_sized.md, results_sized.json).
 
+### Shoulder lift, round 34b (2026-11-30, benchmark, NOT production)
+Problem: in the sized render the T-shirt's top edge between the collar and the body shoulder point sits 5-21 px
+below the figure's top edge (skin triangles on the shoulders, worst on own body 24). Nearly all of it is inside the
+shoulder point (outside it 0-11 px in total).
+Round 34 (removed): more slope pairs in `shoulder_rest` at 25 / 50 / 75 / 90 % (and 4 subsets). Gap only
+-10..-13 % (3570 -> 3103-3230), new holes 929-1746, collar box diff 59-82 k px, fold +541..+1597: the extra MLS
+pairs move the whole field.
+Round 34b: `mls.shoulder_lift` (keyword `tshirt_layer(sized_shoulder_lift="r34b")`, default "off" = pixel-identical)
+on the final layer: per column from the collar target (exclusive) out to the shoulder point + 10 px, when the figure
+top is 1..30 px above the garment top and the 12 px below it are solid, that band is stretched up to the figure top
+- 3 px (line smoothed, sigma 3 px). Only adds px. `run_shoulder34b.py` on #110-#113 x 6 avatars + body 24 (28 cells):
+gap 3223 -> 2 px (av3 #113 1 + 1), new holes 0, collar box diff 0, fold 15656 -> 15656; 0-136 columns raised per
+side, at most 17 px. Seen: the raised edge is slightly jagged on av3 (left) and av4 (right).
+
 ### Sized render in production (2026-11-30; docs/09 #134)
 Round 33 is wired: `tasks._do_warp` -> `mls.sized_scale_for` -> `render_tryon(sized_scale=)` for every T-shirt with
 `sizes` (no setting). Same call as `run_sized.py ARM=1 SLEEVE_VARIANT=C`: 0 px on 18 / 18 (layer + final image).

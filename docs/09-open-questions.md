@@ -860,3 +860,8 @@ _(none blocking P0)_
     adapt + keep_shape 0 / 24). Sized render 0.57-0.68 s. Sheet: `tools/tryon_check/sized_sheet.py`. Deferred
     (owner): av5 light dots in the cuff's inner corner, av3 cuff tip. Not yet: pants sizes in the render, sizes on
     the other DB garments.
+135. **2026-11-30: the collar is not changed** (owner). On an own body the neck hole is cut (`neck_hole: true`,
+    body 24 + #113, job 596) and the user's own top shows through it when its neckline sits higher than the
+    T-shirt's (here a high-neck tank, ~50 px). No skin fill on an own body (docs/02 rule 12, #89), the hole is not
+    shrunk. Same session: round 34 (more MLS shoulder pairs) failed and was removed; round 34b (`mls.shoulder_lift`)
+    is a benchmark waiting for the owner (docs/06).

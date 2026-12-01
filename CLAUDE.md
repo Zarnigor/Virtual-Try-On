@@ -300,6 +300,8 @@ Work it top to bottom, one step per turn, and tick the box when a step is done a
       **2026-11-30 (docs/09 #134): sized render in production** for every T-shirt with sizes (no setting):
       production = benchmark 0 px (18 / 18), others unchanged (0 / 48); `sized_skipped` without height;
       `tools/tryon_check/sized_sheet.py`. 573 backend tests.
+      **2026-11-30 (docs/09 #135, docs/06 "Shoulder lift, round 34b"):** collar unchanged (owner). Round 34 removed;
+      round 34b `mls.shoulder_lift` (benchmark, default off): shoulder gap 3223 -> 2 px, new holes 0. Owner to review.
 - [ ] 9. Test suite (list in Conventions), demo mode, README commands verified.
       **2026-11-10:** demo mode done (docs/09 #58, README "Demo mode"; 18 results: 1 T-shirt + 1 pants x 6 avatars).
       README rewritten (run, demo, architecture, known limits). 123 backend tests, tsc, 35 vitest pass.
